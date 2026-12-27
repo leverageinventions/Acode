@@ -79,8 +79,8 @@ export default function ScrollBar(options) {
 	setThumbHeight(thumbHeight);
 	$scrollbar.onScroll = options.onscroll;
 	$scrollbar.onScrollEnd = options.onscrollend;
-	$thumb.addEventListener("touchstart", touchStart, config);
-	$thumb.addEventListener("mousedown", touchStart, config);
+	$scrollbar.addEventListener("touchstart", touchStart, config);
+	$scrollbar.addEventListener("mousedown", touchStart, config);
 	window.addEventListener("resize", resize);
 	observer.observe($cursor, {
 		attributes: true,
@@ -209,7 +209,8 @@ export default function ScrollBar(options) {
 
 	function destroy() {
 		window.removeEventListener("resize", resize);
-		$thumb.removeEventListener("touchstart", touchStart);
+		$scrollbar.removeEventListener("touchstart", touchStart, config);
+		$scrollbar.removeEventListener("mousedown", touchStart, config);
 		observer.disconnect();
 		if (typeof onhide === "function") onhide();
 	}
