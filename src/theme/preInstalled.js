@@ -1,5 +1,8 @@
 import appSettings from "lib/settings";
-import { createBuiltInTheme } from "./builder";
+import ThemeBuilder, {
+	createBuiltInTheme,
+	DEFAULT_CUSTOM_THEME,
+} from "./builder";
 import { apply } from "./list";
 
 const WHITE = "rgb(255, 255, 255)";
@@ -546,8 +549,9 @@ blossom.scrollbarColor = "rgba(48, 38, 42, 0.12)";
 blossom.preferredEditorTheme = "noctisLilac";
 blossom.preferredTerminalTheme = "light";
 
-const custom = createBuiltInTheme("Custom");
+const custom = ThemeBuilder.fromJSON(DEFAULT_CUSTOM_THEME);
 custom.autoDarkened = true;
+custom.darkenPrimaryColor();
 
 export default [
 	system,

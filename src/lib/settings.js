@@ -1,5 +1,5 @@
 import fsOperation from "fileSystem";
-import ThemeBuilder from "theme/builder";
+import ThemeBuilder, { DEFAULT_CUSTOM_THEME } from "theme/builder";
 import themes from "theme/list";
 import { getSystemEditorTheme } from "theme/preInstalled";
 import helpers from "utils/helpers";
@@ -22,7 +22,7 @@ import { isDeviceDarkTheme } from "./systemConfiguration";
  */
 
 class Settings {
-	#customTheme = new ThemeBuilder("Custom").toJSON();
+	#customTheme = structuredClone(DEFAULT_CUSTOM_THEME);
 	#defaultSettings;
 	#oldSettings;
 	#initialized = false;
@@ -114,7 +114,7 @@ class Settings {
 	constructor() {
 		this.#defaultSettings = {
 			animation: "system",
-			appTheme: "dark",
+			appTheme: "custom",
 			autosave: 0,
 			fileBrowser: this.#fileBrowserSettings,
 			formatter: {},
@@ -227,7 +227,7 @@ class Settings {
 		if (this.#initialized) return;
 		this.settingsFile = Url.join(DATA_STORAGE, "settings.json");
 
-		this.#defaultSettings.appTheme = "system";
+		this.#defaultSettings.appTheme = "custom";
 		this.#defaultSettings.editorTheme = getSystemEditorTheme(
 			isDeviceDarkTheme(),
 		);
@@ -262,7 +262,7 @@ class Settings {
 			try {
 				themes.update(ThemeBuilder.fromJSON(this.value.customTheme));
 			} catch (error) {
-				themes.update(new ThemeBuilder("Custom").toJSON());
+				themes.update(ThemeBuilder.fromJSON(DEFAULT_CUSTOM_THEME));
 			}
 
 			// Ensure pluginsDisabled exists

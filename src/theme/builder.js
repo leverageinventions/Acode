@@ -365,6 +365,37 @@ export default class ThemeBuilder {
 	}
 }
 
+export const DEFAULT_CUSTOM_THEME = Object.freeze({
+	name: "Custom",
+	type: "light",
+	version: "free",
+	popupBorderRadius: "14px",
+	activeColor: "#E3AF0A",
+	activeTextColor: "#ff0000",
+	activeIconColor: "#E3AF0A",
+	borderColor: "#C6C6C8",
+	boxShadowColor: "rgba(0, 0, 0, 0)",
+	buttonActiveColor: "#E3E3E8",
+	buttonBackgroundColor: "#E3AF0A",
+	buttonTextColor: "#FFFFFF",
+	errorTextColor: "#FF0000",
+	successTextColor: "#008000",
+	primaryColor: "#F2F2F6",
+	primaryTextColor: "#000000",
+	secondaryColor: "#FFFFFF",
+	secondaryTextColor: "#000000",
+	linkTextColor: "#0000FF",
+	scrollbarColor: "#A5A5A5",
+	popupBorderColor: "#0000001F",
+	popupIconColor: "#000000",
+	popupBackgroundColor: "#F5F5F7",
+	popupTextColor: "#000000",
+	popupActiveColor: "#E1E1E3",
+	dangerColor: "#FF0000",
+	dangerTextColor: "rgb(255, 255, 255)",
+	fileTabWidth: "120px",
+});
+
 export function createBuiltInTheme(name, type, version = "paid") {
 	const theme = new ThemeBuilder(name, type, version);
 	theme.autoDarkened = false;
