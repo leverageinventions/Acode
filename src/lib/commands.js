@@ -368,10 +368,28 @@ export default {
 		editorManager.editor.gotoLine(lineStr, colStr);
 	},
 	async "new-file"() {
-		let filename = await prompt(strings["enter file name"], "", "filename", {
-			match: config.FILE_NAME_REGEX,
-			required: true,
-		});
+		let defaultName = "untitled";
+		const existingNames = new Set(
+			(editorManager.files || []).map((f) =>
+				(f.filename || f.name || "").trim().toLowerCase(),
+			),
+		);
+		if (existingNames.has("untitled")) {
+			let counter = 2;
+			while (existingNames.has("untitled-" + counter)) {
+				counter++;
+			}
+			defaultName = "untitled-" + counter;
+		}
+		let filename = await prompt(
+			strings["enter file name"],
+			defaultName,
+			"filename",
+			{
+				match: config.FILE_NAME_REGEX,
+				required: true,
+			},
+		);
 
 		filename = helpers.fixFilename(filename);
 		if (!filename) return;
