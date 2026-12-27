@@ -318,7 +318,38 @@ export default {
 			.catch(FileBrowser.openError);
 	},
 	find() {
+		const editor = window.editorManager?.editor;
+		let formattedText = null;
+		if (editor) {
+			const { from, to } = editor.state.selection.main;
+			if (from !== to) {
+				const text = editor.state.doc.sliceString(from, to);
+				const hasNewlines = /[\r\n]/.test(text);
+				const hasBackslashes = text.includes("\\");
+				if (hasNewlines || hasBackslashes) {
+					const eolSetting = window.editorManager?.activeFile?.eol;
+					const newlineChar = eolSetting === "windows" ? "\\r\\n" : "\\n";
+					formattedText = text
+						.replace(/\\/g, "\\\\")
+						.replace(/\r\n|\r|\n/g, newlineChar);
+				}
+			}
+		}
 		actions("search");
+		if (formattedText !== null) {
+			const input = document.querySelector(
+				"#footer input, footer input, .search-row input, input[type='search']",
+			);
+			if (input) {
+				input.value = formattedText;
+				if (typeof input.oninput === "function") {
+					input.oninput();
+				} else {
+					input.dispatchEvent(new Event("input", { bubbles: true }));
+				}
+				input.select();
+			}
+		}
 	},
 	"file-info"(url) {
 		showFileInfo(url);

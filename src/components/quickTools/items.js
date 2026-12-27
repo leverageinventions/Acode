@@ -4,7 +4,7 @@ export default [
 	item("shift-key", "letters", "shift", undefined, "shft", false),
 	item("undo", "undo", "command", "undo"),
 	item("redo", "redo", "command", "redo"),
-	item("search", "search", "search"),
+	item("search", "search", "command", "find"), // , "search"),
 	item("save", "save", "command", "saveFile", undefined, false),
 	item("esc-key", "letters", "key", 27, "esc"),
 	item("curlybracket", "letters", "insert", "{", "{"),
