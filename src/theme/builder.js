@@ -140,7 +140,13 @@ export default class ThemeBuilder {
 
 	set primaryColor(value) {
 		if (this.autoDarkened) {
-			this.darkenedPrimaryColor = Color(value).darken(0.4).hex.toString();
+			const color = Color(value);
+			const rgb = color.rgb;
+			rgb.r = Math.round(rgb.r * 0.6);
+			rgb.g = Math.round(rgb.g * 0.6);
+			rgb.b = Math.round(rgb.b * 0.6);
+			color.rgb = rgb;
+			this.darkenedPrimaryColor = color.hex.toString();
 		}
 		this.#theme["--primary-color"] = value;
 	}
@@ -288,9 +294,13 @@ export default class ThemeBuilder {
 	 * This method is used to set a darkened primary color.
 	 */
 	darkenPrimaryColor() {
-		this.darkenedPrimaryColor = Color(this.primaryColor)
-			.darken(0.4)
-			.hex.toString();
+		const color = Color(this.primaryColor);
+		const rgb = color.rgb;
+		rgb.r = Math.round(rgb.r * 0.6);
+		rgb.g = Math.round(rgb.g * 0.6);
+		rgb.b = Math.round(rgb.b * 0.6);
+		color.rgb = rgb;
+		this.darkenedPrimaryColor = color.hex.toString();
 	}
 
 	matches(id) {

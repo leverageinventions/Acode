@@ -1,5 +1,6 @@
 import "./style.scss";
 import actionStack from "lib/actionStack";
+import restoreTheme from "lib/restoreTheme";
 
 /**
  * @typedef {object} ContextMenuObj
@@ -74,7 +75,36 @@ export default function Contextmenu(content, options) {
 
 	if (!options.innerHTML) addTabindex();
 
+	let savedSel = null;
+	let savedFile = null;
+
 	function show() {
+		const editor = window.editorManager?.editor;
+		if (editor) {
+			const sel = editor.state?.selection;
+			savedSel = sel && !sel.main.empty ? sel : null;
+			savedFile = window.editorManager?.activeFile;
+			try {
+				editor.contentDOM?.blur();
+				editor.contentDOM?.addEventListener(
+					"focus",
+					() => {
+						const currentFile = window.editorManager?.activeFile;
+						if (savedFile === currentFile && savedSel) {
+							editor.dispatch({
+								selection: savedSel,
+								scrollIntoView: false,
+							});
+						}
+					},
+					{ once: true },
+				);
+			} catch (err) {}
+			try {
+				document.getSelection()?.removeAllRanges();
+			} catch (err) {}
+		}
+
 		actionStack.push({
 			id: "main-menu",
 			action: hide,
@@ -97,10 +127,11 @@ export default function Contextmenu(content, options) {
 			}
 		}
 
+		restoreTheme(true);
 		app.append($el, $mask);
 
-		const $firstChild = $el.firstChild;
-		if ($firstChild && $firstChild.focus) $firstChild.focus();
+		// const $firstChild = $el.firstChild;
+		// if ($firstChild && $firstChild.focus) $firstChild.focus();
 	}
 
 	function hide() {
@@ -110,7 +141,8 @@ export default function Contextmenu(content, options) {
 		setTimeout(() => {
 			$mask.remove();
 			$el.remove();
-		}, 100);
+			restoreTheme(false);
+		}, 150);
 	}
 
 	function toggle() {

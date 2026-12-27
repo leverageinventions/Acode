@@ -7,6 +7,7 @@ import Ref from "html-tag-js/ref";
 import actionStack from "lib/actionStack";
 import auth, { loginEvents } from "lib/auth";
 import config from "lib/config";
+import restoreTheme from "lib/restoreTheme";
 import helpers from "utils/helpers";
 import Url from "utils/Url";
 
@@ -20,6 +21,8 @@ import Url from "utils/Url";
 
 /**@type {HTMLElement} */
 let $sidebar;
+let savedSel = null;
+let savedFile = null;
 /**@type {Array<(el:HTMLElement)=>boolean>} */
 let preventSlideTests = [];
 
@@ -454,23 +457,41 @@ function create($container, $toggler) {
 	function onhide() {
 		if ($el.onhide) $el.onhide.call($el);
 		events.hide.forEach((fn) => fn());
+		if (mode === "phone") restoreTheme(false);
 	}
 
 	function hideEditorNativeSelectionHandles() {
 		const editor = window.editorManager?.editor;
-		if (!editor) return;
+		if (editor) {
+			const sel = editor.state?.selection;
+			savedSel = sel && !sel.main.empty ? sel : null;
+			savedFile = window.editorManager?.activeFile;
+			try {
+				editor.contentDOM?.blur();
+				editor.contentDOM?.addEventListener(
+					"focus",
+					() => {
+						const currentFile = window.editorManager?.activeFile;
+						if (savedFile === currentFile && savedSel) {
+							editor.dispatch({
+								selection: savedSel,
+								scrollIntoView: false,
+							});
+						}
+					},
+					{ once: true },
+				);
+			} catch (_) {
+				// Ignore focus cleanup failures; clearing DOM selection below is best-effort.
+			}
 
-		try {
-			editor.contentDOM?.blur();
-		} catch (_) {
-			// Ignore focus cleanup failures; clearing DOM selection below is best-effort.
+			try {
+				document.getSelection()?.removeAllRanges();
+			} catch (error) {
+				console.warn("Failed to clear native text selection.", error);
+			}
 		}
-
-		try {
-			document.getSelection()?.removeAllRanges();
-		} catch (error) {
-			console.warn("Failed to clear native text selection.", error);
-		}
+		if (mode === "phone") restoreTheme(true);
 	}
 
 	/**
