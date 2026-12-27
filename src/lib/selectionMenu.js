@@ -128,11 +128,45 @@ export default function selectionMenu(options = {}) {
 			},
 		),
 		item(
+			(e) => acode.exec("select-word", e),
+			<span className="icon font_download"></span>,
+			"all",
+			true,
+			{ id: "select-word", label: getLabel("select word", "Select word") },
+		),
+		/* item(
 			() => exec("selectall"),
 			<span className="icon text_format"></span>,
 			"all",
 			true,
 			{ id: "select-all", label: getLabel("select all", "Select all") },
+		), */
+		item(
+			() => exec("find"),
+			<span className="icon search"></span>,
+			"selected",
+			true,
+			{ id: "find", label: getLabel("search", "Search") },
+		),
+		item(
+			() => acode.exec("toggle-comment", options),
+			<span className="icon code"></span>,
+			"all",
+			false,
+			{
+				id: "toggle-comment",
+				label: getLabel("toggle comment", "Toggle comment"),
+			},
+		),
+		item(
+			() => acode.exec("cycle-case", options),
+			<span className="icon keyboard_capslock"></span>,
+			"all",
+			false,
+			{
+				id: "cycle-case",
+				label: getLabel("cycle case", "Cycle case"),
+			},
 		),
 		appSettings.get("showShareButton") &&
 			item(
