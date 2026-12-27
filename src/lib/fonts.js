@@ -3,6 +3,10 @@ import loader from "dialogs/loader";
 import helpers from "utils/helpers";
 import Url from "utils/Url";
 import firaCode from "../res/fonts/FiraCode.ttf";
+import googleSansCodeItalic from "../res/fonts/GoogleSansCode-Italic.ttf";
+import googleSansCodeMedium from "../res/fonts/GoogleSansCode-Medium.ttf";
+import googleSansCodeMediumItalic from "../res/fonts/GoogleSansCode-MediumItalic.ttf";
+import googleSansCodeRegular from "../res/fonts/GoogleSansCode-Regular.ttf";
 import MesloLGSNFRegular from "../res/fonts/MesloLGSNFRegular.ttf";
 import robotoMono from "../res/fonts/RobotoMono.ttf";
 
@@ -12,8 +16,40 @@ const CUSTOM_FONTS_KEY = "custom_fonts";
 const FONT_FACE_STYLE_ID = "font-face-style";
 const EDITOR_STYLE_ID = "editor-font-style";
 const APP_STYLE_ID = "app-font-style";
-const DEFAULT_EDITOR_FONT = "Roboto Mono";
+const DEFAULT_EDITOR_FONT = "Google Sans Code";
 const DEFAULT_APP_FONT_STACK = `"Roboto", sans-serif`;
+
+add(
+	"Google Sans Code",
+	`@font-face {
+  font-family: 'Google Sans Code';
+  src: url(${googleSansCodeRegular}) format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Google Sans Code';
+  src: url(${googleSansCodeItalic}) format('truetype');
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Google Sans Code';
+  src: url(${googleSansCodeMedium}) format('truetype');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Google Sans Code';
+  src: url(${googleSansCodeMediumItalic}) format('truetype');
+  font-weight: 500;
+  font-style: italic;
+  font-display: swap;
+}`,
+);
 
 add(
 	"Fira Code",
@@ -291,17 +327,17 @@ async function loadFont(name) {
 		css = css.replace(url, internalUrl);
 	}
 
-	// Replace any pre-injected @font-face block (from injectFontFace)
-	// with the locally-cached version, or append if not yet present
+	// Replace any pre-injected @font-face blocks (from injectFontFace or prior loadFont calls)
+	// cleanly without duplicating multi-variant font definitions
 	if ($style.textContent.includes(`font-family: '${name}'`)) {
-		let escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-		$style.textContent = $style.textContent.replace(
+		const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		$style.textContent = `${$style.textContent.replace(
 			new RegExp(
-				`@font-face\\s*\\{[^}]*font-family:\\s*'${escapedName}'[^}]*\\}`,
+				`\\n?@font-face\\s*\\{[^}]*font-family:\\s*'${escapedName}'[^}]*\\}`,
 				"g",
 			),
-			css,
-		);
+			"",
+		)}\n${css}`;
 	} else {
 		$style.textContent = `${$style.textContent}\n${css}`;
 	}

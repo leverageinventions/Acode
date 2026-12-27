@@ -151,7 +151,7 @@ class Settings {
 			quickTools: 1,
 			quickToolsTriggerMode: this.QUICKTOOLS_TRIGGER_MODE_TOUCH,
 			appFont: "",
-			editorFont: "Roboto Mono",
+			editorFont: "Google Sans Code",
 			vibrateOnTap: true,
 			fullscreen: false,
 			floatingButton: false,
