@@ -1052,3 +1052,5 @@ function ensureAceCompatApi() {
 
 	window.ace = ace;
 }
+
+import "styles/tweaks.scss";

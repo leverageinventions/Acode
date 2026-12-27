@@ -1,0 +1,210 @@
+// Isolated visual and layout overrides for the tweaks branch.
+// Loaded last from src/main.js so these rules cleanly override base stylesheets.
+
+// 1. Collapsible lists and list item dividers (src/styles/list.scss)
+.list {
+  &.collapsible > .tile {
+    background-color: var(--popup-background-color);
+    padding-top: 10px;
+  }
+
+  > .list-item:not(:last-of-type) {
+    border-bottom: none;
+  }
+}
+
+// 2. Open file tabs bar (src/main.scss)
+.open-file-list {
+  background-color: var(--button-active-color);
+  border-bottom: none;
+
+  li.tile {
+    border-right: none;
+
+    &.active {
+      background-color: var(--secondary-color);
+    }
+
+    .file,
+    .icon {
+      font-size: 1.2em;
+    }
+  }
+}
+
+// 3. Native WebKit scrollbar for .scroll containers (src/main.scss)
+.scroll {
+  &::-webkit-scrollbar {
+    width: 2.5px;
+    height: 2.5px;
+  }
+
+  &::-webkit-scrollbar-track {
+    margin: 14px;
+  }
+}
+
+// 4. Floating selection / cursor menu (src/main.scss)
+.cursor-menu {
+  background-color: #000;
+  color: #fff;
+  border-radius: 7px;
+  height: 33px;
+  min-height: 30px;
+  border: none;
+  box-shadow: none;
+
+  &__action {
+    font-size: 1em;
+  }
+
+  &__back {
+    border-inline-end: solid 1px #616164;
+  }
+}
+
+// 5. Dragged tile appearance (src/components/tile/style.scss)
+.tile.drag {
+  border: none;
+}
+
+// 6. Toast notifications (src/components/toast/style.scss)
+#toast {
+  border-radius: 14px;
+  bottom: 50px;
+  box-shadow: none;
+}
+
+// 7. Settings pages section labels and item dividers (src/components/settingsPage.scss)
+wc-page.main-settings-page,
+wc-page.detail-settings-page {
+  .settings-section-label {
+    color: var(--active-color);
+    font-size: 1rem;
+  }
+}
+
+wc-page.main-settings-page {
+  .main-settings-list > .list-item:not(:last-of-type),
+  .settings-section-card > .list-item:not(:last-of-type) {
+    border-bottom: none;
+  }
+}
+
+wc-page.detail-settings-page {
+  .detail-settings-list > .list-item:not(:last-of-type),
+  .settings-section-card > .list-item:not(:last-of-type) {
+    border-bottom: none;
+  }
+}
+
+// 8. QuickTools bar background and disabled icon styling (src/components/quickTools/style.scss)
+// !important is required here to override !important background rules in base .icon:active and mixins.active-icon.
+#quick-tools,
+#quick-tools * {
+  background-color: var(--secondary-color) !important;
+}
+
+#quick-tools {
+  .icon {
+    opacity: 1;
+
+    &[disabled] {
+      color: #d6d6d8;
+      opacity: 1;
+    }
+  }
+
+  .icon.click:not([disabled]),
+  &[data-alt="true"] [data-id="alt-key"],
+  &[data-shift="true"] [data-id="shift-key"],
+  &[data-ctrl="true"] [data-id="ctrl-key"],
+  &[data-meta="true"] [data-id="meta-key"] {
+    background-color: var(--secondary-color) !important;
+  }
+}
+
+// 9. Sidebar surface, backdrop blur, mask opacity, and active highlights (src/components/sidebar/style.scss)
+#sidebar {
+  background-color: var(--popup-background-color);
+  border-radius: 0 var(--popup-border-radius) var(--popup-border-radius) 0;
+
+  + .mask {
+    opacity: 0.4;
+  }
+
+  &.phone {
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    backdrop-filter: blur(20px) saturate(180%);
+    box-shadow: none;
+  }
+
+  .resize-bar {
+    margin-left: -4px;
+  }
+
+  .apps {
+    background-color: var(--popup-active-color);
+
+    .user-icon-container {
+      background-color: var(--popup-active-color);
+      border-top: none;
+    }
+  }
+
+  .container > .list {
+    height: 100%;
+
+    > ul {
+      .tile:active > :nth-child(2),
+      li.active > :nth-child(2) {
+        color: var(--active-color);
+      }
+    }
+  }
+}
+
+// 10. Context menu layering, backdrop blur, mask opacity, and focus state (src/components/contextmenu/style.scss)
+.context-menu {
+  z-index: 1110;
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  box-shadow: 0 0 4px rgba(0, 0, 0, 0.2);
+  border: 0.5px solid rgba(0, 0, 0, 0.08);
+
+  + .mask {
+    z-index: 1100;
+    opacity: 0.4;
+  }
+
+  li:focus {
+    background-color: var(--popup-active-color);
+  }
+}
+
+// 11. Dialog / select prompt list items (src/dialogs/style.scss)
+.prompt ul li {
+  padding: 10px;
+
+  // !important is required to override color: var(--popup-active-color) !important in dialogs/style.scss.
+  &.selected span {
+    color: var(--popup-text-color) !important;
+  }
+
+  &:focus {
+    background-color: var(--popup-active-color);
+  }
+}
+
+// 12. Custom scrollbar container padding and thumb color (src/components/scrollbar/style.scss)
+.scrollbar-container {
+  padding: 2.5px;
+
+  .container .thumb {
+    background-color: #e5e5e5;
+  }
+
+  &.right {
+    padding: 0 2.5px 0 20.5px;
+  }
+}
