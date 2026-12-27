@@ -1,0 +1,227 @@
+name: Build Tweaks Release APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    name: Build Signed Release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Validate required signing secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [ -n "$KEYSTORE_BASE64" ] || missing+=("KEYSTORE_BASE64")
+          [ -n "$KEYSTORE_PASSWORD" ] || missing+=("KEYSTORE_PASSWORD")
+          [ -n "$KEY_ALIAS" ] || missing+=("KEY_ALIAS")
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error title=Missing signing secrets::Required secret(s) not set: ${missing[*]}"
+            exit 1
+          fi
+          if [ -z "$KEY_PASSWORD" ]; then
+            echo "::notice::KEY_PASSWORD is not set; falling back to KEYSTORE_PASSWORD for signing."
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "lts/*"
+          cache: npm
+
+      - name: Extract app version
+        id: version
+        run: |
+          set -euo pipefail
+          VERSION="$(node -e '
+            const fs = require("node:fs");
+            const xml = fs.readFileSync("config.xml", "utf8");
+            const match = xml.match(/<widget\b[^>]*\bversion=["'\'']([^"'\'']+)["'\'']/);
+            const version = match?.[1] || JSON.parse(fs.readFileSync("package.json", "utf8")).version;
+            if (!version) {
+              console.error("Failed to extract app version from config.xml or package.json");
+              process.exit(1);
+            }
+            process.stdout.write(version.trim());
+          ')"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "artifact_name=acode_v${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "apk_filename=acode_v${VERSION}.apk" >> "$GITHUB_OUTPUT"
+          echo "Detected app version: ${VERSION}"
+
+      - name: Decode and validate signing keystore
+        id: keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          RAW_KEYSTORE="${RUNNER_TEMP}/release-keystore.raw"
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$RAW_KEYSTORE"
+          chmod 600 "$RAW_KEYSTORE"
+
+          # Detect keystore format via JKS magic header (0xFEEDFEED), falling back to PKCS12.
+          MAGIC="$(od -An -tx1 -N4 "$RAW_KEYSTORE" | tr -d ' \n')"
+          if [ "$MAGIC" = "feedfeed" ]; then
+            KEYSTORE_TYPE="JKS"
+            KEYSTORE_EXT="jks"
+          else
+            KEYSTORE_TYPE="PKCS12"
+            KEYSTORE_EXT="p12"
+          fi
+
+          KEYSTORE_PATH="${RUNNER_TEMP}/release-keystore.${KEYSTORE_EXT}"
+          mv "$RAW_KEYSTORE" "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+
+          # Verify keystore format, password, and alias early before compiling.
+          if ! keytool -list -keystore "$KEYSTORE_PATH" -storetype "$KEYSTORE_TYPE" -alias "$KEY_ALIAS" -storepass:env KEYSTORE_PASSWORD >/dev/null 2>&1; then
+            ALT_TYPE=$([ "$KEYSTORE_TYPE" = "JKS" ] && echo "PKCS12" || echo "JKS")
+            ALT_EXT=$([ "$ALT_TYPE" = "JKS" ] && echo "jks" || echo "p12")
+            if keytool -list -keystore "$KEYSTORE_PATH" -storetype "$ALT_TYPE" -alias "$KEY_ALIAS" -storepass:env KEYSTORE_PASSWORD >/dev/null 2>&1; then
+              NEW_PATH="${RUNNER_TEMP}/release-keystore.${ALT_EXT}"
+              mv "$KEYSTORE_PATH" "$NEW_PATH"
+              KEYSTORE_PATH="$NEW_PATH"
+              KEYSTORE_TYPE="$ALT_TYPE"
+            else
+              echo "::error title=Invalid keystore configuration::Failed to open keystore or locate alias '${KEY_ALIAS}' with either JKS or PKCS12 format."
+              exit 1
+            fi
+          fi
+
+          echo "path=${KEYSTORE_PATH}" >> "$GITHUB_OUTPUT"
+          echo "type=${KEYSTORE_TYPE}" >> "$GITHUB_OUTPUT"
+          echo "Validated ${KEYSTORE_TYPE} keystore at ${KEYSTORE_PATH}"
+
+      - name: Install dependencies and configure Cordova
+        run: |
+          set -euo pipefail
+          npm install
+          npm install -g cordova
+          npm run setup
+
+      - name: Enable MANAGE_EXTERNAL_STORAGE permission
+        run: node utils/storage_manager.mjs y
+
+      - name: Build Android release APK
+        run: npm run build paid prod apk
+
+      - name: Align, sign, and verify release APK
+        id: sign
+        env:
+          KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
+          KEYSTORE_TYPE: ${{ steps.keystore.outputs.type }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          APK_FILENAME: ${{ steps.version.outputs.apk_filename }}
+        run: |
+          set -euo pipefail
+          RELEASE_DIR="platforms/android/app/build/outputs/apk/release"
+          UNSIGNED_APK="${RELEASE_DIR}/app-release-unsigned.apk"
+          if [ ! -f "$UNSIGNED_APK" ]; then
+            UNSIGNED_APK="$(find "$RELEASE_DIR" -maxdepth 1 -type f -name '*.apk' | head -n 1)"
+          fi
+          if [ -z "$UNSIGNED_APK" ] || [ ! -f "$UNSIGNED_APK" ]; then
+            echo "::error title=APK not found::No release APK found in ${RELEASE_DIR}"
+            exit 1
+          fi
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          BUILD_TOOLS_DIR="$(find "${SDK_ROOT}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          ZIPALIGN="${BUILD_TOOLS_DIR}/zipalign"
+          APKSIGNER="${BUILD_TOOLS_DIR}/apksigner"
+
+          if [ ! -x "$ZIPALIGN" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "::error title=Missing Android build-tools::Could not locate zipalign or apksigner in ${BUILD_TOOLS_DIR}"
+            exit 1
+          fi
+
+          OUT_DIR="${RUNNER_TEMP}/release"
+          mkdir -p "$OUT_DIR"
+          ALIGNED_APK="${OUT_DIR}/aligned.apk"
+          SIGNED_APK="${OUT_DIR}/${APK_FILENAME}"
+
+          # Preserve or apply 16 KB page alignment when supported by build-tools.
+          if "$ZIPALIGN" -c -P 16 4 "$UNSIGNED_APK" >/dev/null 2>&1; then
+            cp "$UNSIGNED_APK" "$ALIGNED_APK"
+          elif "$ZIPALIGN" -P 16 -f 4 "$UNSIGNED_APK" "$ALIGNED_APK" >/dev/null 2>&1; then
+            echo "Aligned APK with 16 KB page alignment"
+          else
+            "$ZIPALIGN" -p -f 4 "$UNSIGNED_APK" "$ALIGNED_APK"
+            echo "Aligned APK with 4 KB page alignment"
+          fi
+
+          # Use KEY_PASSWORD when provided; fall back to KEYSTORE_PASSWORD (common for PKCS12).
+          export EFFECTIVE_KEY_PASSWORD="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+
+          "$APKSIGNER" sign \
+            --ks "$KEYSTORE_PATH" \
+            --ks-type "$KEYSTORE_TYPE" \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass "env:KEYSTORE_PASSWORD" \
+            --key-pass "env:EFFECTIVE_KEY_PASSWORD" \
+            --out "$SIGNED_APK" \
+            "$ALIGNED_APK"
+
+          "$APKSIGNER" verify --verbose "$SIGNED_APK"
+          rm -f "$ALIGNED_APK"
+
+          APK_SHA256="$(sha256sum "$SIGNED_APK" | awk '{print $1}')"
+          echo "apk_path=${SIGNED_APK}" >> "$GITHUB_OUTPUT"
+          echo "apk_sha256=${APK_SHA256}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload signed APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.version.outputs.artifact_name }}
+          path: ${{ steps.sign.outputs.apk_path }}
+          if-no-files-found: error
+
+      - name: Cleanup signing files
+        if: always()
+        run: rm -f "${RUNNER_TEMP}"/release-keystore*
+
+      - name: Post build summary
+        run: |
+          {
+            echo "## Build Tweaks Release APK Summary"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Branch / Ref | \`${GITHUB_REF_NAME}\` |"
+            echo "| Commit | \`${GITHUB_SHA}\` |"
+            echo "| App Version | \`${{ steps.version.outputs.version }}\` |"
+            echo "| Keystore Format | \`${{ steps.keystore.outputs.type }}\` |"
+            echo "| Artifact Name | \`${{ steps.version.outputs.artifact_name }}\` |"
+            echo "| APK Filename | \`${{ steps.version.outputs.apk_filename }}\` |"
+            echo "| SHA-256 | \`${{ steps.sign.outputs.apk_sha256 }}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
