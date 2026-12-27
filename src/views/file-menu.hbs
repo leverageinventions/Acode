@@ -2,17 +2,11 @@
   <span class="text">{{file properties}}</span>
   <span class="icon info"></span>
 </li>
-<hr>
 <li action="rename">
   <span class="text">{{rename}}</span>
 </li>
+<hr>
 {{#is_editor}}
-<li action="syntax">
-  <div class="text">
-    <span>{{syntax highlighting}}</span>
-    <span class="value">{{file_mode}}</span>
-  </div>
-</li>
 <li action="encoding" {{^file_on_disk}}class="disabled" {{/file_on_disk}}>
   <div class="text">
     <span>{{encoding}}</span>
@@ -25,9 +19,20 @@
     <span class="value">{{file_eol}}</span>
   </div>
 </li>
+<li action="syntax">
+  <div class="text">
+    <span>{{syntax highlighting}}</span>
+    <span class="value">{{file_mode}}</span>
+  </div>
+</li>
 {{/is_editor}}
 
 {{#is_editor}}
+<li action="format">
+  <div class="text">
+    <span>{{format}}</span>
+  </div>
+</li>
 <li action="read-only">
   <div class="text">
     <span>{{read only}}</span>
@@ -39,56 +44,35 @@
     </span>
   </label>
 </li>
-<li action="format">
+<li action="word-wrap">
   <div class="text">
-    <span>{{format}}</span>
+    <span>Word wrap</span>
   </div>
+  <label class="input-checkbox">
+    <input type="checkbox" {{#textWrap}}checked{{/textWrap}}>
+    <span class="box">
+      <span class="handle"></span>
+    </span>
+  </label>
+</li>
+<li action="line-numbers">
+  <div class="text">
+    <span>Line numbers</span>
+  </div>
+  <label class="input-checkbox">
+    <input type="checkbox" {{#linenumbers}}checked{{/linenumbers}}>
+    <span class="box">
+      <span class="handle"></span>
+    </span>
+  </label>
 </li>
 {{#has_lsp_servers}}
 <li action="lsp-info">
-  <span class="text">LSP Info</span>
+  <span class="text">LSP info</span>
   <span class="icon zap"></span>
 </li>
 {{/has_lsp_servers}}
 {{/is_editor}}
-<hr>
-{{#file_on_disk}}
-<li action="share">
-  <span class="text">{{share}}</span>
-  <span class="icon share"></span>
-</li>
-<li action="open-with">
-  <span class="text">{{open with}}</span>
-  <span class="icon open_in_browser"></span>
-</li>
-<li action="edit-with">
-  <span class="text">{{edit with}}</span>
-  <span class="icon edit"></span>
-</li>
-<li action="pin-file-shortcut">
-  <span class="text">{{add to home screen}}</span>
-  <span class="icon home"></span>
-</li>
-{{/file_on_disk}}
-
-<li action="toggle-pin-tab" value="{{file_id}}">
-  <span class="text">{{toggle_pin_tab_text}}</span>
-  <span class="{{toggle_pin_tab_icon}}"></span>
-</li>
-<li action="close-tabs-to-right" value="{{file_id}}">
-  <span class="text">{{close_tabs_to_right_text}}</span>
-  <span class="icon last_page"></span>
-</li>
-<li action="close-tabs-to-left" value="{{file_id}}">
-  <span class="text">{{close_tabs_to_left_text}}</span>
-  <span class="icon first_page"></span>
-</li>
-<li action="close-other-tabs" value="{{file_id}}">
-  <span class="text">{{close_other_tabs_text}}</span>
-  <span class="icon compare_arrows"></span>
-</li>
-
-{{#is_editor}}
 <hr>
 <li action="find">
   <span class="text">{{search}}</span>
@@ -98,36 +82,30 @@
   <span class="text">{{goto}}</span>
   <span class="icon subdirectory_arrow_left"></span>
 </li>
-<hr>
+{{#is_editor}}
 {{^file_read_only}}
 <li action="insert-color">
   <span class="text">{{insert color}}</span>
   <span class="icon color_lenspalette"></span>
 </li>
-<hr>
-{{#copy_text}}
-<li action="cut">
-  <div class="text">
-    <span>{{cut}}</span>
-  </div>
-</li>
-{{/copy_text}}
-<li action="paste">
-  <div class="text">
-    <span>{{paste}}</span>
-  </div>
-</li>
 {{/file_read_only}}
-{{#copy_text}}
-<li action="copy">
-  <div class="text">
-    <span>{{copy}}</span>
-  </div>
-</li>
-{{/copy_text}}
-<li action="select-all">
-  <div class="text">
-    <span>{{select all}}</span>
-  </div>
-</li>
 {{/is_editor}}
+<hr>
+{{#file_on_disk}}
+<li action="open-with">
+  <span class="text">{{open with}}</span>
+  <span class="icon open_in_browser"></span>
+</li>
+<li action="edit-with">
+  <span class="text">{{edit with}}</span>
+  <span class="icon edit"></span>
+</li>
+<li action="share">
+  <span class="text">{{share}}</span>
+  <span class="icon share"></span>
+</li>
+<li action="pin-file-shortcut">
+  <span class="text">{{add to home screen}}</span>
+  <span class="icon home"></span>
+</li>
+{{/file_on_disk}}

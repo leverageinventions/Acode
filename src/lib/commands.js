@@ -674,6 +674,12 @@ export default {
 		}
 		editor.insert(res);
 	},
+	"word-wrap"() {
+		appSettings.update({ textWrap: !appSettings.value.textWrap });
+	},
+	"line-numbers"() {
+		appSettings.update({ linenumbers: !appSettings.value.linenumbers });
+	},
 	copy() {
 		editorManager.editor.execCommand("copy");
 	},

@@ -953,13 +953,16 @@ function createFileMenu({ top, bottom, toggler }) {
 					: strings["pin tab"] || "Pin tab",
 				toggle_pin_tab_icon: file.pinned ? "icon pin-off" : "icon pin",
 				close_tabs_to_right_text:
-					strings["close tabs to right"] || "Close Right",
-				close_tabs_to_left_text: strings["close tabs to left"] || "Close Left",
-				close_other_tabs_text: strings["close other tabs"] || "Close Others",
+					"Close right" || strings["close tabs to right"],
+				close_tabs_to_left_text:
+					"Close left" || strings["close tabs to left"],
+				close_other_tabs_text: "Close others" || strings["close other tabs"],
 				// Use CodeMirror mode stored on EditorFile (set in setMode)
 				file_mode: isEditorFile ? file.currentMode || "" : "",
 				file_encoding: isEditorFile ? encoding : "",
 				file_read_only: !file.editable,
+				textWrap: settings.value.textWrap,
+				linenumbers: settings.value.linenumbers,
 				file_on_disk: !!file.uri,
 				file_eol: isEditorFile ? file.eol : "",
 				copy_text: isEditorFile ? hasSelection : false,
