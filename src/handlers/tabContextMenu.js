@@ -174,15 +174,22 @@ function getEventClientPos(e) {
 }
 
 function getMenuItemsHtml() {
-	const closeText = strings["close file"] || "Close file";
+	const file = window.editorManager?.activeFile;
+	if (!file || file.type === "page" || file.type === "terminal" || file.loading)
+		return "";
+	const closeText = "Close tab" || strings["close file"];
 	const closeAllText = strings["close all"] || "Close all";
-	const closeLeftText = strings["close tabs to left"] || "Close Left";
-	const closeRightText = strings["close tabs to right"] || "Close Right";
+	const closeLeftText = "Close left" || strings["close tabs to left"];
+	const closeRightText = "Close right" || strings["close tabs to right"];
+	const closeOthersText = "Close others" || strings["close other tabs"];
+	const pinText = file.pinned ? "Unpin tab" : "Pin tab";
 	return `
+		<li action="toggle-pin-tab">${pinText}</li>
 		<li action="close-tab">${closeText}</li>
 		<li action="close-tabs-in-group">${closeAllText}</li>
 		<li action="close-tabs-to-left">${closeLeftText}</li>
 		<li action="close-tabs-to-right">${closeRightText}</li>
+		<li action="close-other-tabs">${closeOthersText}</li>
 	`;
 }
 
