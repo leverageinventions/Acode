@@ -656,6 +656,236 @@ export default {
 		const { editor } = editorManager;
 		selectAll(editor);
 	},
+	"select-word"() {
+		const { editor } = editorManager;
+		if (!editor) return;
+		const { state } = editor;
+		const dispatch = (spec) => {
+			editor.dispatch(spec);
+			setTimeout(() => {
+				if (!editor.state.selection.main.empty) {
+					editor.setSelection(true);
+					editor.setMenu(true);
+				}
+				editor.focus();
+			}, 100);
+		};
+		const { from, to } = state.selection.main;
+		const doc = state.doc;
+		const wordRange =
+			state.wordAt(state.selection.main.head) ||
+			(from !== to ? state.wordAt(from) : null);
+		const isWordSelected = wordRange
+			? from === wordRange.from && to === wordRange.to
+			: false;
+		let hyphenFrom = wordRange ? wordRange.from : from;
+		let hyphenTo = wordRange ? wordRange.to : to;
+		if (wordRange) {
+			while (
+				hyphenFrom > 0 &&
+				doc.sliceString(hyphenFrom - 1, hyphenFrom) === "-"
+			) {
+				hyphenFrom--;
+				const prevWord = state.wordAt(hyphenFrom);
+				if (prevWord) hyphenFrom = prevWord.from;
+			}
+			while (
+				hyphenTo < doc.length &&
+				doc.sliceString(hyphenTo, hyphenTo + 1) === "-"
+			) {
+				hyphenTo++;
+				const nextWord = state.wordAt(hyphenTo);
+				if (nextWord) hyphenTo = nextWord.to;
+			}
+		}
+		const hasHyphens = wordRange
+			? hyphenFrom !== wordRange.from || hyphenTo !== wordRange.to
+			: false;
+		const isHyphenSelected = wordRange
+			? from === hyphenFrom && to === hyphenTo
+			: false;
+		if (from !== to && !isWordSelected && !isHyphenSelected) {
+			const fromLine = doc.lineAt(from);
+			let lineFrom = from;
+			if (from !== fromLine.to) {
+				lineFrom =
+					fromLine.number > 1 ? doc.line(fromLine.number - 1).to : fromLine.from;
+			}
+			const endLine = doc.lineAt(to);
+			const lineTo = endLine.to;
+			if (from !== lineFrom || to !== lineTo) {
+				dispatch({
+					selection: { anchor: lineFrom, head: lineTo },
+				});
+			}
+			return;
+		}
+		if (
+			wordRange &&
+			((hasHyphens && isHyphenSelected) || (!hasHyphens && isWordSelected))
+		) {
+			const line = doc.lineAt(from);
+			const lineFrom = line.number > 1 ? doc.line(line.number - 1).to : line.from;
+			const lineTo = line.to;
+			dispatch({
+				selection: { anchor: lineFrom, head: lineTo },
+			});
+			return;
+		}
+		if (isWordSelected && hasHyphens) {
+			dispatch({
+				selection: { anchor: hyphenFrom, head: hyphenTo },
+			});
+			return;
+		}
+		if (wordRange) {
+			dispatch({
+				selection: { anchor: wordRange.from, head: wordRange.to },
+			});
+		}
+	},
+	"toggle-comment"() {
+		const { editor } = editorManager;
+		if (!editor) return;
+		const { state } = editor;
+		const dispatch = (spec) => {
+			editor.dispatch(spec);
+			setTimeout(() => {
+				if (!editor.state.selection.main.empty) {
+					editor.setSelection(true);
+					editor.setMenu(true);
+				}
+				editor.focus();
+			}, 100);
+		};
+		const { from, to } = state.selection.main;
+		const doc = state.doc;
+		const blockStart = "/* ";
+		const blockEnd = " */";
+		const lineStart = "// ";
+		if (from !== to) {
+			const hasBlockBefore =
+				from >= 3 && doc.sliceString(from - 3, from) === blockStart;
+			const hasBlockAfter =
+				to + 3 <= doc.length && doc.sliceString(to, to + 3) === blockEnd;
+			if (hasBlockBefore && hasBlockAfter) {
+				dispatch({
+					changes: [
+						{ from: from - 3, to: from, insert: "" },
+						{ from: to, to: to + 3, insert: "" },
+					],
+					selection: { anchor: from - 3, head: to - 3 },
+					scrollIntoView: true,
+				});
+				return;
+			}
+			const selectedText = doc.sliceString(from, to);
+			dispatch({
+				changes: [
+					{ from: from, to: to, insert: blockStart + selectedText + blockEnd },
+				],
+				selection: { anchor: from + 3, head: to + 3 },
+				scrollIntoView: true,
+			});
+			return;
+		}
+		const isLetter = (c) => /[\p{L}\p{N}_]/u.test(c);
+		const inWord =
+			from > 0 &&
+			from < doc.length &&
+			isLetter(doc.sliceString(from - 1, from)) &&
+			isLetter(doc.sliceString(from, from + 1));
+		if (inWord) {
+			const line = doc.lineAt(from);
+			const firstNonWs = line.text.search(/\S/);
+			const textStartPos = firstNonWs === -1 ? line.from : line.from + firstNonWs;
+			const hasLineAtStart =
+				line.to >= textStartPos + 3 &&
+				doc.sliceString(textStartPos, textStartPos + 3) === lineStart;
+			if (hasLineAtStart) {
+				dispatch({
+					changes: [{ from: textStartPos, to: textStartPos + 3, insert: "" }],
+					selection: { anchor: Math.max(textStartPos, from - 3) },
+					scrollIntoView: true,
+				});
+			} else {
+				dispatch({
+					changes: [{ from: textStartPos, to: textStartPos, insert: lineStart }],
+					selection: { anchor: from + 3 },
+					scrollIntoView: true,
+				});
+			}
+			return;
+		}
+		const hasLineBefore =
+			from >= 3 && doc.sliceString(from - 3, from) === lineStart;
+		if (hasLineBefore) {
+			dispatch({
+				changes: [{ from: from - 3, to: from, insert: "" }],
+				selection: { anchor: from - 3 },
+				scrollIntoView: true,
+			});
+			return;
+		}
+		dispatch({
+			changes: [{ from: from, to: from, insert: lineStart }],
+			selection: { anchor: from + 3 },
+			scrollIntoView: true,
+		});
+	},
+	"cycle-case"() {
+		const { editor } = editorManager;
+		if (!editor) return;
+		const { state } = editor;
+		const dispatch = (spec) => {
+			editor.dispatch(spec);
+			setTimeout(() => {
+				if (!editor.state.selection.main.empty) {
+					editor.setSelection(true);
+					editor.setMenu(true);
+				}
+				editor.focus();
+			}, 100);
+		};
+		let { from, to } = state.selection.main;
+		const doc = state.doc;
+		if (from === to) {
+			const range = state.wordAt(from);
+			if (!range) return;
+			from = range.from;
+			to = range.to;
+		}
+		const text = doc.sliceString(from, to);
+		if (!text.trim()) return;
+		const lower = text.toLowerCase();
+		const upper = text.toUpperCase();
+		const sentence = text
+			.toLowerCase()
+			.replace(/(^|[.!?]\s+|[\r\n]+\s*)(\p{L})/gu, (m, prefix, letter) => {
+				return prefix + letter.toUpperCase();
+			});
+		const capitalize = text
+			.toLowerCase()
+			.replace(/\b\p{L}/gu, (char) => char.toUpperCase());
+		let nextText = "";
+		if (text === lower) {
+			nextText = upper;
+		} else if (text === upper) {
+			nextText = sentence === capitalize ? capitalize : sentence;
+		} else if (text === sentence && sentence !== capitalize) {
+			nextText = capitalize;
+		} else {
+			nextText = lower;
+		}
+		dispatch({
+			changes: [{ from: from, to: to, insert: nextText }],
+			selection: {
+				anchor: from,
+				head: from + nextText.length,
+			},
+			scrollIntoView: true,
+		});
+	},
 	async rename(file) {
 		file = file || editorManager.activeFile;
 
