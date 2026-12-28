@@ -59,6 +59,7 @@ import startAd, {
 	BANNER_SUPPRESSION_REASON,
 	setBannerSuppressed,
 } from "lib/startAd";
+import initTweaks from "lib/tweaks";
 import mustache from "mustache";
 import themes from "theme/list";
 import { initHighlighting } from "utils/codeHighlight";
@@ -712,6 +713,7 @@ async function loadApp() {
 	editorManager.on("rename-file", onFileUpdate);
 	editorManager.on("switch-file", onFileUpdate);
 	editorManager.on("file-loaded", onFileUpdate);
+	initTweaks(editorManager);
 	navigator.app.overrideButton("menubutton", true);
 	system.setIntentHandler(intentHandler, intentHandler.onError);
 	system.getCordovaIntent(intentHandler, intentHandler.onError);
