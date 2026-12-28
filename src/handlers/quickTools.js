@@ -51,6 +51,25 @@ let searchCloseVisibilityObserver = null;
 /** @type {import("./readOnlyQuickToolsCapture").ReadOnlyQuickToolsCaptureSession<EditorView> | null} */
 let readOnlyCaptureSession = null;
 
+const QUICKTOOLS_NAV_KEY_CODES = {
+	PageUp: 33,
+	PageDown: 34,
+	End: 35,
+	Home: 36,
+	ArrowLeft: 37,
+	ArrowUp: 38,
+	ArrowRight: 39,
+	ArrowDown: 40,
+};
+
+const QUICKTOOLS_RESET_BEFOREINPUT_TYPES = new Set([
+	"insertParagraph",
+	"insertLineBreak",
+	"insertFromPaste",
+	"historyUndo",
+	"historyRedo",
+]);
+
 const state = {
 	shift: false,
 	alt: false,
@@ -87,7 +106,7 @@ quickTools.$input.addEventListener("input", (e) => {
 	if (!key || key.length > 1) return;
 	const keyCombination = getKeys({ key });
 	const target = getInput();
-	const codeMirrorView = getCodeMirrorInputView(target);
+	const codeMirrorView = getActiveEditorView(target);
 
 	if (
 		codeMirrorView &&
@@ -116,20 +135,15 @@ quickTools.$input.addEventListener("keydown", (e) => {
 	if (handleReadOnlyQuickToolsCaptureEvent(e)) return;
 	const { keyCode, key, which } = e;
 	const keyCombination = getKeys({ keyCode, key, which });
-
-	if (
-		!["ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown"].includes(
-			keyCombination.key,
-		)
-	)
-		return;
+	const navCode = getNavigationKeyCode(keyCombination.key, keyCode);
+	if (!navCode) return;
 	e.preventDefault();
 
 	let target = getInput();
-	const codeMirrorView = getCodeMirrorInputView(target);
+	const codeMirrorView = getActiveEditorView(target);
 	if (codeMirrorView) {
 		try {
-			const handled = runQuickToolKey(codeMirrorView, keyCode, keyCombination);
+			const handled = runQuickToolKey(codeMirrorView, navCode, keyCombination);
 			if (!handled && !codeMirrorView.state.readOnly) {
 				target.dispatchEvent(KeyboardEvent("keydown", keyCombination));
 			}
@@ -259,6 +273,86 @@ export const key = {
 	},
 };
 
+function hasActiveQuickToolsModifier() {
+	return state.shift || state.ctrl || state.alt || state.meta;
+}
+
+export function clearActiveQuickToolsModifiers(options) {
+	if (!hasActiveQuickToolsModifier()) return false;
+	return clearQuickToolsModifierState(options);
+}
+
+for (const evt of ["copy", "cut", "paste"]) {
+	window.addEventListener(
+		evt,
+		() => {
+			clearActiveQuickToolsModifiers();
+		},
+		true,
+	);
+}
+
+window.addEventListener(
+	"keydown",
+	(e) => {
+		if (!hasActiveQuickToolsModifier()) return;
+		if (e.target === quickTools.$input) return;
+
+		const navCode = getNavigationKeyCode(e.key, e.keyCode);
+		if (navCode) {
+			const editor = getGlobalNavigationEditor(e.target);
+			if (!editor) return;
+			e.preventDefault();
+			e.stopImmediatePropagation();
+			runQuickToolKey(editor, navCode, {
+				shiftKey: state.shift || e.shiftKey,
+				ctrlKey: state.ctrl || e.ctrlKey,
+				altKey: state.alt || e.altKey,
+				metaKey: state.meta || e.metaKey,
+			});
+			setQuicktoolsUsed();
+			return;
+		}
+
+		const { key: eventKey, keyCode } = e;
+		if (
+			eventKey === "Backspace" ||
+			keyCode === 8 ||
+			eventKey === "Delete" ||
+			keyCode === 46 ||
+			eventKey === "Enter" ||
+			keyCode === 13 ||
+			eventKey === "Escape" ||
+			keyCode === 27 ||
+			((e.ctrlKey || e.metaKey) &&
+				(eventKey === "z" ||
+					eventKey === "Z" ||
+					eventKey === "y" ||
+					eventKey === "Y"))
+		) {
+			clearActiveQuickToolsModifiers();
+		}
+	},
+	true,
+);
+
+window.addEventListener(
+	"beforeinput",
+	(e) => {
+		if (!hasActiveQuickToolsModifier()) return;
+		if (e.target === quickTools.$input) return;
+		const { inputType } = e;
+		if (
+			inputType &&
+			(inputType.startsWith("delete") ||
+				QUICKTOOLS_RESET_BEFOREINPUT_TYPES.has(inputType))
+		) {
+			clearActiveQuickToolsModifiers();
+		}
+	},
+	true,
+);
+
 export function clearQuickToolsModifierState({ restoreFocus = false } = {}) {
 	const changed = clearModifierState(state, events);
 	if (!restoreFocus || !readOnlyCaptureSession?.consumed) {
@@ -297,7 +391,7 @@ export default function actions(action, value) {
 		state[action] = value;
 		events[action].forEach((cb) => cb(value));
 		if (Object.values(state).includes(true)) {
-			const codeMirrorView = getCodeMirrorInputView(input);
+			const codeMirrorView = getActiveEditorView(input);
 			const shouldCapture =
 				codeMirrorView?.state.readOnly ||
 				shouldCaptureModifierInput(state, Boolean(codeMirrorView));
@@ -326,8 +420,14 @@ export default function actions(action, value) {
 	}
 
 	switch (action) {
-		case "insert":
-			return insertText(value);
+		case "insert": {
+			const shouldRestoreFocus = document.activeElement === quickTools.$input;
+			try {
+				return insertText(value);
+			} finally {
+				clearActiveQuickToolsModifiers({ restoreFocus: shouldRestoreFocus });
+			}
+		}
 
 		case "command": {
 			const commandName =
@@ -336,6 +436,9 @@ export default function actions(action, value) {
 			try {
 				return executeCommand(commandName, editor);
 			} finally {
+				clearActiveQuickToolsModifiers({
+					restoreFocus: document.activeElement === quickTools.$input,
+				});
 				if (editor?.state?.readOnly) cancelQuickToolsModifierInput();
 			}
 		}
@@ -343,7 +446,7 @@ export default function actions(action, value) {
 		case "key": {
 			value = Number.parseInt(value, 10);
 			const keyCombination = getKeys({ keyCode: value });
-			const shouldResetKeys = value < 37 || value > 40;
+			const shouldResetKeys = (value < 33 || value > 40) && value !== 9;
 			setInput();
 			try {
 				if (runCodeMirrorQuickToolKey(value, keyCombination)) {
@@ -450,12 +553,56 @@ function setInput() {
 		quickTools.$footer.contains(activeElement)
 	) {
 		const { activeFile, editor } = editorManager;
-		if (activeFile?.type === "editor" && editor?.state?.readOnly) {
+		if (
+			!actionStack.has("search-bar") &&
+			activeFile?.type === "editor" &&
+			editor
+		) {
 			input = editor.contentDOM;
 		}
 		return;
 	}
 	input = activeElement;
+}
+
+function getNavigationKeyCode(keyName, keyCode) {
+	return (
+		QUICKTOOLS_NAV_KEY_CODES[keyName] ||
+		(keyCode >= 33 && keyCode <= 40 ? keyCode : null)
+	);
+}
+
+function isExternalTextInput(target) {
+	return (
+		target instanceof HTMLElement &&
+		target !== quickTools.$input &&
+		(target.matches("input, textarea, select") || target.isContentEditable)
+	);
+}
+
+function getActiveEditorView(target) {
+	const view = getCodeMirrorInputView(target);
+	if (view) return view;
+	if (isExternalTextInput(target)) return null;
+	const { activeFile, editor } = editorManager;
+	return activeFile?.type === "editor" ? editor || null : null;
+}
+
+function getGlobalNavigationEditor(target) {
+	if (target === quickTools.$input || actionStack.has("search-bar")) {
+		return null;
+	}
+	const view = getCodeMirrorInputView(target);
+	if (view) return view;
+	if (
+		target !== document.body &&
+		target !== document.documentElement &&
+		!(target instanceof Node && quickTools.$footer.contains(target))
+	) {
+		return null;
+	}
+	const { activeFile, editor } = editorManager;
+	return activeFile?.type === "editor" ? editor || null : null;
 }
 
 function getCodeMirrorInputView(target) {
@@ -529,7 +676,7 @@ function clearReadOnlyCaptureSession() {
 }
 
 function runCodeMirrorQuickToolKey(keyCode, keyCombination) {
-	const view = getCodeMirrorInputView(input);
+	const view = getActiveEditorView(input);
 	return view ? runQuickToolKey(view, keyCode, keyCombination) : false;
 }
 

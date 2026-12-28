@@ -1,9 +1,11 @@
 import { focusEditorIfEditable } from "cm/editorReadOnly";
+import { clearActiveQuickToolsModifiers } from "handlers/quickTools";
 import appSettings from "lib/settings";
 
 const exec = (command) => {
 	const { editor } = editorManager;
 	editor.execCommand(command);
+	clearActiveQuickToolsModifiers();
 
 	if (command === "selectall") {
 		editor.scrollToRow(Number.POSITIVE_INFINITY);
@@ -226,7 +228,16 @@ selectionMenu.exec = (command) => {
 };
 
 function item(onclick, text, mode = "all", readOnly = false, options = {}) {
-	return { onclick, text, mode, readOnly, ...options };
+	return {
+		onclick: (...args) => {
+			clearActiveQuickToolsModifiers();
+			return onclick?.(...args);
+		},
+		text,
+		mode,
+		readOnly,
+		...options,
+	};
 }
 
 function getLabel(key, fallback) {
