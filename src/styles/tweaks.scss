@@ -89,6 +89,11 @@ wc-page.main-settings-page {
   .settings-section-card > .list-item:not(:last-of-type) {
     border-bottom: none;
   }
+
+  .main-settings-list > .list-item[data-key="appIcon"] > .icon > img[src$="/ic_acode_default.svg"],
+  .settings-section-card > .list-item[data-key="appIcon"] > .icon > img[src$="/ic_acode_default.svg"] {
+    background: transparent;
+  }
 }
 
 wc-page.detail-settings-page {
@@ -207,4 +212,9 @@ wc-page.detail-settings-page {
   &.right {
     padding: 0 2.5px 0 20.5px;
   }
+}
+
+// 13. Default app icon preview background in app icon picker dialog (src/pages/appIconSetting/appIconSetting.scss)
+div.prompt.app-icon-dialog .app-icon-list .app-icon-item[data-icon="default"] .app-icon-preview {
+  background: #ffffff;
 }
