@@ -1,5 +1,5 @@
 import { getResolvedKeyBindings } from "cm/commandRegistry";
-import logoSrc from "components/logo/logo.png?inline";
+import logoSrc from "components/logo/logo.svg";
 import config from "lib/config";
 import EditorFile from "lib/editorFile";
 

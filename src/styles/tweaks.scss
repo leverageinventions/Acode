@@ -218,3 +218,20 @@ wc-page.detail-settings-page {
 div.prompt.app-icon-dialog .app-icon-list .app-icon-item[data-icon="default"] .app-icon-preview {
   background: #ffffff;
 }
+
+// 14. Shared Logo component amber SVG and radial glow override (src/components/logo/style.scss)
+div.logo {
+  &::after {
+    background-image: var(--logo-image);
+  }
+
+  &::before {
+    background: radial-gradient(
+      circle,
+      rgb(227, 175, 10, 0.5),
+      rgb(227, 175, 10, 0.1),
+      rgb(227, 175, 10, 0),
+      rgb(227, 175, 10, 0)
+    );
+  }
+}
