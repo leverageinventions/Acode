@@ -41,7 +41,12 @@ export const Row = ({ row }) => {
  */
 export const SearchRow1 = ({ inputRef }) => (
 	<div className="button-container" id="search_row1">
-		<input ref={inputRef} type="search" placeholder={strings.search} />
+		<input
+			ref={inputRef}
+			type="search"
+			placeholder={strings.search}
+			autocapitalize="off"
+		/>
 		<RowItem id="search-prev" icon="arrow_back" action="search-prev" />
 		<RowItem id="search-next" icon="arrow_forward" action="search-next" />
 		<RowItem id="search-settings" icon="settings" action="search-settings" />
@@ -55,7 +60,12 @@ export const SearchRow1 = ({ inputRef }) => (
  */
 export const SearchRow2 = ({ inputRef, posRef, totalRef }) => (
 	<div className="button-container" id="search_row2">
-		<input ref={inputRef} type="text" placeholder={strings.replace} />
+		<input
+			ref={inputRef}
+			type="text"
+			placeholder={strings.replace}
+			autocapitalize="off"
+		/>
 		<RowItem id="search-replace" icon="replace" action="search-replace" />
 		<RowItem
 			id="search-replace-all"
