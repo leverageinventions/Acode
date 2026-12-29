@@ -14,7 +14,7 @@ import {
 } from "@codemirror/language";
 import { SearchCursor } from "@codemirror/search";
 import type { Extension, Range } from "@codemirror/state";
-import { EditorState, Prec } from "@codemirror/state";
+import { EditorState, Prec, Transaction } from "@codemirror/state";
 import indentationFolding from "./indentationFolding";
 import {
 	crosshairCursor,
@@ -96,6 +96,21 @@ const caseInsensitiveSelectionMatches: Extension = [
 	matchHighlighter,
 ];
 
+const scrollImeSelectionIntoView = EditorState.transactionExtender.of((tr) => {
+	if (
+		tr.selection &&
+		!tr.docChanged &&
+		!tr.scrollIntoView &&
+		tr.annotation(Transaction.userEvent) === "select" &&
+		tr.newSelection.ranges.length === 1 &&
+		tr.newSelection.main.empty &&
+		!tr.newSelection.eq(tr.startState.selection)
+	) {
+		return { effects: EditorView.scrollIntoView(tr.newSelection.main.head) };
+	}
+	return null;
+});
+
 export interface BaseExtensionOptions {
 	autoIndent?: boolean;
 	codeFolding?: boolean;
@@ -129,6 +144,7 @@ export default function createBaseExtensions(
 	extensions.push(drawSelection());
 	extensions.push(dropCursor());
 	extensions.push(EditorState.allowMultipleSelections.of(true));
+	extensions.push(scrollImeSelectionIntoView);
 	if (autoIndent) extensions.push(indentOnInput());
 	extensions.push(
 		syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
