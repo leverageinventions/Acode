@@ -96,6 +96,8 @@ const caseInsensitiveSelectionMatches: Extension = [
 	matchHighlighter,
 ];
 
+const SELECTION_EDGE_SCROLL_X_MARGIN = 56;
+
 const scrollImeSelectionIntoView = EditorState.transactionExtender.of((tr) => {
 	if (
 		tr.selection &&
@@ -108,18 +110,31 @@ const scrollImeSelectionIntoView = EditorState.transactionExtender.of((tr) => {
 		const prev = tr.startState.selection.main;
 		const next = tr.newSelection.main;
 		let targetPos = next.head;
+		let movedHorizontalDir = 0;
 		if (
 			next.from !== prev.from &&
 			(next.to === prev.to || next.to === prev.from)
 		) {
 			targetPos = next.from;
+			movedHorizontalDir = Math.sign(next.from - prev.from);
 		} else if (
 			next.to !== prev.to &&
 			(next.from === prev.from || next.from === prev.to)
 		) {
 			targetPos = next.to;
+			movedHorizontalDir = Math.sign(next.to - prev.to);
 		}
-		return { effects: EditorView.scrollIntoView(targetPos) };
+		let xMargin = 5;
+		if (!next.empty && movedHorizontalDir !== 0) {
+			const line = tr.state.doc.lineAt(targetPos);
+			if (
+				(movedHorizontalDir > 0 && targetPos < line.to) ||
+				(movedHorizontalDir < 0 && targetPos > line.from)
+			) {
+				xMargin = SELECTION_EDGE_SCROLL_X_MARGIN;
+			}
+		}
+		return { effects: EditorView.scrollIntoView(targetPos, { xMargin }) };
 	}
 	return null;
 });
