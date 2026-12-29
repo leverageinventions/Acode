@@ -1006,6 +1006,15 @@ function find(skip, backward) {
 		const searchValue = getRefValue($searchInput);
 		const query = applySearchQuery(editor, searchValue);
 		if (!query || !query.search || !query.valid) {
+			if (!searchValue && editor) {
+				const { main } = editor.state.selection;
+				if (!main.empty) {
+					editor.dispatch({
+						selection: { anchor: main.from },
+						userEvent: "select.search",
+					});
+				}
+			}
 			updateSearchState();
 			return;
 		}
