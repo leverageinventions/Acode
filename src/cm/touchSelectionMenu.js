@@ -20,8 +20,10 @@ export { filterSelectionMenuItems } from "cm/selectionMenuUtils";
 const TAP_MAX_DELAY = 500;
 const TAP_MAX_DISTANCE = 20;
 const EDGE_SCROLL_GAP = 40;
-const EDGE_SCROLL_MIN_STEP = 6;
-const EDGE_SCROLL_MAX_STEP = 16;
+const EDGE_SCROLL_MIN_SPEED = 180;
+const EDGE_SCROLL_MAX_SPEED = 480;
+const EDGE_SCROLL_MAX_DT = 0.05;
+const EDGE_SCROLL_LINE_END_MARGIN = 16;
 const MENU_MARGIN = 10;
 const MENU_SHOW_DELAY = 120;
 const MENU_CARET_GAP = 10;
@@ -489,6 +491,9 @@ class TouchSelectionMenuController {
 			lastPos: null,
 			scrollerRect: scroller ? scroller.getBoundingClientRect() : null,
 			allowHorizontal: !this.#view.lineWrapping,
+			lineLimitNumber: -1,
+			lineMaxScrollLeft: Number.POSITIVE_INFINITY,
+			lastScrollTime: 0,
 			scrollRaf: 0,
 		};
 		this.#clearMenuShowTimer();
@@ -611,6 +616,31 @@ class TouchSelectionMenuController {
 		});
 	}
 
+	#getReadOnlyDragMaxScrollLeft(session, scroller, rect) {
+		const pos = session.lastPos ?? this.#view.state.selection.main.head;
+		const line = this.#view.state.doc.lineAt(pos);
+		if (line.number === session.lineLimitNumber) {
+			return session.lineMaxScrollLeft;
+		}
+		session.lineLimitNumber = line.number;
+		if (line.length === 0) {
+			session.lineMaxScrollLeft = 0;
+			return 0;
+		}
+		const endCoords = this.#safeCoordsAtPos(this.#view, line.to);
+		if (!endCoords) {
+			session.lineMaxScrollLeft = Number.POSITIVE_INFINITY;
+			return session.lineMaxScrollLeft;
+		}
+		session.lineMaxScrollLeft = Math.max(
+			0,
+			scroller.scrollLeft +
+				(endCoords.right - rect.right) +
+				EDGE_SCROLL_LINE_END_MARGIN,
+		);
+		return session.lineMaxScrollLeft;
+	}
+
 	#syncReadOnlyDragEdgeScroll() {
 		const session = this.#readOnlyDragSession;
 		if (!session) return;
@@ -618,21 +648,32 @@ class TouchSelectionMenuController {
 		const rect = session.scrollerRect;
 		if (!scroller || !rect) return;
 		const { allowHorizontal } = session;
-		const { horizontal, vertical } = getEdgeScrollDirections({
+		let { horizontal, vertical } = getEdgeScrollDirections({
 			x: session.x,
 			y: session.y,
 			rect,
 			allowHorizontal,
 		});
+		if (horizontal > 0) {
+			const maxScrollLeft = this.#getReadOnlyDragMaxScrollLeft(
+				session,
+				scroller,
+				rect,
+			);
+			if (scroller.scrollLeft >= maxScrollLeft) {
+				horizontal = 0;
+			}
+		}
 		if (horizontal === 0 && vertical === 0) {
 			if (session.scrollRaf) {
 				cancelAnimationFrame(session.scrollRaf);
 				session.scrollRaf = 0;
+				session.lastScrollTime = 0;
 			}
 			return;
 		}
 		if (session.scrollRaf) return;
-		const step = () => {
+		const step = (now) => {
 			if (this.#readOnlyDragSession !== session) return;
 			const dirs = getEdgeScrollDirections({
 				x: session.x,
@@ -640,8 +681,31 @@ class TouchSelectionMenuController {
 				rect,
 				allowHorizontal,
 			});
+			let maxScrollLeft = Number.POSITIVE_INFINITY;
+			if (dirs.horizontal > 0) {
+				maxScrollLeft = this.#getReadOnlyDragMaxScrollLeft(
+					session,
+					scroller,
+					rect,
+				);
+				if (scroller.scrollLeft >= maxScrollLeft) {
+					dirs.horizontal = 0;
+				}
+			}
 			if (dirs.horizontal === 0 && dirs.vertical === 0) {
 				session.scrollRaf = 0;
+				session.lastScrollTime = 0;
+				return;
+			}
+			const dt = session.lastScrollTime
+				? Math.min(
+						Math.max((now - session.lastScrollTime) / 1000, 0),
+						EDGE_SCROLL_MAX_DT,
+					)
+				: 1 / 60;
+			session.lastScrollTime = now;
+			if (dt === 0) {
+				session.scrollRaf = requestAnimationFrame(step);
 				return;
 			}
 			const prevTop = scroller.scrollTop;
@@ -651,28 +715,36 @@ class TouchSelectionMenuController {
 					dirs.vertical < 0
 						? (rect.top + EDGE_SCROLL_GAP - session.y) / EDGE_SCROLL_GAP
 						: (session.y - (rect.bottom - EDGE_SCROLL_GAP)) / EDGE_SCROLL_GAP;
-				const delta =
-					EDGE_SCROLL_MIN_STEP +
-					clamp(proximity, 0, 1) * (EDGE_SCROLL_MAX_STEP - EDGE_SCROLL_MIN_STEP);
-				scroller.scrollTop += dirs.vertical * delta;
+				const speed =
+					EDGE_SCROLL_MIN_SPEED +
+					clamp(proximity, 0, 1) *
+						(EDGE_SCROLL_MAX_SPEED - EDGE_SCROLL_MIN_SPEED);
+				scroller.scrollTop += dirs.vertical * speed * dt;
 			}
 			if (dirs.horizontal !== 0) {
 				const proximity =
 					dirs.horizontal < 0
 						? (rect.left + EDGE_SCROLL_GAP - session.x) / EDGE_SCROLL_GAP
 						: (session.x - (rect.right - EDGE_SCROLL_GAP)) / EDGE_SCROLL_GAP;
-				const delta =
-					EDGE_SCROLL_MIN_STEP +
-					clamp(proximity, 0, 1) * (EDGE_SCROLL_MAX_STEP - EDGE_SCROLL_MIN_STEP);
-				scroller.scrollLeft += dirs.horizontal * delta;
+				const speed =
+					EDGE_SCROLL_MIN_SPEED +
+					clamp(proximity, 0, 1) *
+						(EDGE_SCROLL_MAX_SPEED - EDGE_SCROLL_MIN_SPEED);
+				const delta = dirs.horizontal * speed * dt;
+				scroller.scrollLeft =
+					dirs.horizontal > 0
+						? Math.min(maxScrollLeft, scroller.scrollLeft + delta)
+						: scroller.scrollLeft + delta;
 			}
 			if (scroller.scrollTop !== prevTop || scroller.scrollLeft !== prevLeft) {
 				this.#updateReadOnlyDragSelection();
 				session.scrollRaf = requestAnimationFrame(step);
 			} else {
 				session.scrollRaf = 0;
+				session.lastScrollTime = 0;
 			}
 		};
+		session.lastScrollTime = 0;
 		session.scrollRaf = requestAnimationFrame(step);
 	}
 
