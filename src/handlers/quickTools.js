@@ -277,6 +277,10 @@ function hasActiveQuickToolsModifier() {
 	return state.shift || state.ctrl || state.alt || state.meta;
 }
 
+function isShiftOnlyModifierActive() {
+	return state.shift && !state.ctrl && !state.alt && !state.meta;
+}
+
 export function clearActiveQuickToolsModifiers(options) {
 	if (!hasActiveQuickToolsModifier()) return false;
 	return clearQuickToolsModifierState(options);
@@ -681,8 +685,12 @@ function runCodeMirrorQuickToolKey(keyCode, keyCombination) {
 }
 
 export function handleCodeMirrorQuickToolsTextInput(view, input) {
-	if (!Object.values(state).includes(true)) return false;
+	if (!hasActiveQuickToolsModifier()) return false;
 	if (!view?.state || !view.contentDOM) return false;
+	if (isShiftOnlyModifierActive()) {
+		clearActiveQuickToolsModifiers();
+		return false;
+	}
 	if (isSelectedRangeDeletion(view, input)) {
 		setQuicktoolsUsed();
 		return true;
