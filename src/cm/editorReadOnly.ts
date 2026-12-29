@@ -202,3 +202,31 @@ export function resolveReadOnlyContextSelection(
 	const width = codePoint != null && codePoint > 0xffff ? 2 : 1;
 	return EditorSelection.range(from, Math.min(from + width, docLength));
 }
+
+/** Extend a read-only long-press word selection continuously toward a drag position. */
+export function resolveReadOnlyDragSelection(
+	state: EditorState,
+	anchorRange: SelectionRange,
+	pos: number,
+): SelectionRange {
+	const docLength = state.doc.length;
+	const position = Math.max(
+		0,
+		Math.min(Number.isFinite(pos) ? pos : anchorRange.head, docLength),
+	);
+	const anchorFrom = Math.max(0, Math.min(anchorRange.from, docLength));
+	const anchorTo = Math.max(anchorFrom, Math.min(anchorRange.to, docLength));
+
+	if (position >= anchorFrom && position <= anchorTo) {
+		return EditorSelection.range(anchorFrom, anchorTo);
+	}
+
+	const word = state.wordAt(position);
+	if (position > anchorTo) {
+		const head = word ? Math.max(anchorTo, word.to) : position;
+		return EditorSelection.range(anchorFrom, head);
+	}
+
+	const head = word ? Math.min(anchorFrom, word.from) : position;
+	return EditorSelection.range(anchorTo, head);
+}

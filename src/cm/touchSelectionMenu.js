@@ -4,6 +4,7 @@ import {
 	focusEditorIfEditable,
 	placeReadOnlyCursor,
 	resolveReadOnlyContextSelection,
+	resolveReadOnlyDragSelection,
 	shouldCommitReadOnlyTap,
 } from "cm/editorReadOnly";
 import {
@@ -19,6 +20,8 @@ export { filterSelectionMenuItems } from "cm/selectionMenuUtils";
 const TAP_MAX_DELAY = 500;
 const TAP_MAX_DISTANCE = 20;
 const EDGE_SCROLL_GAP = 40;
+const EDGE_SCROLL_MIN_STEP = 6;
+const EDGE_SCROLL_MAX_STEP = 16;
 const MENU_MARGIN = 10;
 const MENU_SHOW_DELAY = 120;
 const MENU_CARET_GAP = 10;
@@ -187,6 +190,8 @@ class TouchSelectionMenuController {
 	#isPointerInteracting = false;
 	#pointerSelectionSession = null;
 	#readOnlyTapSession = null;
+	#readOnlyTouchActive = false;
+	#readOnlyDragSession = null;
 	#pendingPointerSelectionClick = null;
 	#menuActive = false;
 	#menuRequested = false;
@@ -264,6 +269,8 @@ class TouchSelectionMenuController {
 		this.#clearMenuShowTimer();
 		cancelAnimationFrame(this.#stateSyncRaf);
 		this.#stateSyncRaf = 0;
+		this.#stopReadOnlyDrag();
+		this.#readOnlyTouchActive = false;
 		this.#pointerSelectionSession = null;
 		this.#readOnlyTapSession = null;
 		this.#pendingPointerSelectionClick = null;
@@ -274,6 +281,8 @@ class TouchSelectionMenuController {
 	setEnabled(enabled) {
 		this.#enabled = !!enabled;
 		if (this.#enabled) return;
+		this.#stopReadOnlyDrag();
+		this.#readOnlyTouchActive = false;
 		this.#pointerSelectionSession = null;
 		this.#readOnlyTapSession = null;
 		this.#pendingPointerSelectionClick = null;
@@ -355,6 +364,8 @@ class TouchSelectionMenuController {
 
 	onSessionChanged() {
 		if (!this.#enabled) return;
+		this.#stopReadOnlyDrag();
+		this.#readOnlyTouchActive = false;
 		this.#pointerSelectionSession = null;
 		this.#readOnlyTapSession = null;
 		this.#pendingPointerSelectionClick = null;
@@ -378,34 +389,47 @@ class TouchSelectionMenuController {
 					selection: EditorSelection.create([range]),
 					userEvent: "select.pointer",
 				});
+				if (this.#readOnlyTouchActive || event.pointerType === "touch") {
+					this.#startReadOnlyDrag(range, event.clientX, event.clientY);
+				}
 			}
 		}
 		event.preventDefault();
 		event.stopPropagation();
 		this.#dismissedSelection = null;
 		this.#menuRequested = true;
-		this.#scheduleMenuShow(MENU_SHOW_DELAY);
+		if (!this.#readOnlyDragSession) {
+			this.#scheduleMenuShow(MENU_SHOW_DELAY);
+		}
 	};
 
 	#onGlobalPointerDown = (event) => {
 		const target = event.target;
 		if (this.$menu.contains(target)) {
 			this.#readOnlyTapSession = null;
+			this.#readOnlyTouchActive = false;
 			return;
 		}
 		if (this.#isIgnoredPointerTarget(target)) {
 			this.#pointerSelectionSession = null;
 			this.#readOnlyTapSession = null;
+			this.#readOnlyTouchActive = false;
 			return;
 		}
 		if (target instanceof Node && this.#view.dom.contains(target)) {
 			this.#dismissedSelection = null;
+			this.#readOnlyTouchActive =
+				this.#isReadOnly() &&
+				event.isPrimary &&
+				event.pointerType === "touch";
 			this.#capturePointerSelection(event);
 			this.#captureReadOnlyTap(event);
 			this.#isPointerInteracting = true;
 			this.#clearMenuShowTimer();
 			return;
 		}
+		this.#stopReadOnlyDrag();
+		this.#readOnlyTouchActive = false;
 		this.#pointerSelectionSession = null;
 		this.#readOnlyTapSession = null;
 		this.#isPointerInteracting = false;
@@ -425,13 +449,20 @@ class TouchSelectionMenuController {
 	};
 
 	#onGlobalPointerUp = (event) => {
+		if (event.type === "pointercancel" && this.#readOnlyDragSession) {
+			return;
+		}
 		if (event.type === "pointerup") {
+			if (this.#readOnlyDragSession) {
+				this.#stopReadOnlyDrag();
+			}
 			this.#commitPointerSelection(event);
 			this.#commitReadOnlyTap(event);
 		} else {
 			this.#pointerSelectionSession = null;
 			this.#readOnlyTapSession = null;
 		}
+		this.#readOnlyTouchActive = false;
 		if (!this.#isPointerInteracting) return;
 		this.#isPointerInteracting = false;
 		if (!this.#enabled) return;
@@ -444,6 +475,206 @@ class TouchSelectionMenuController {
 		}
 		this.#hideMenu();
 	};
+
+	#startReadOnlyDrag(anchorRange, x, y) {
+		this.#stopReadOnlyDrag();
+		this.#pointerSelectionSession = null;
+		this.#readOnlyTapSession = null;
+		const scroller = this.#view.scrollDOM;
+		this.#readOnlyDragSession = {
+			touchId: null,
+			anchorRange,
+			x,
+			y,
+			lastPos: null,
+			scrollerRect: scroller ? scroller.getBoundingClientRect() : null,
+			allowHorizontal: !this.#view.lineWrapping,
+			scrollRaf: 0,
+		};
+		this.#clearMenuShowTimer();
+		this.#hideMenu();
+		document.addEventListener("touchmove", this.#onReadOnlyTouchMove, {
+			capture: true,
+			passive: false,
+		});
+		document.addEventListener("touchend", this.#onReadOnlyTouchEnd, true);
+		document.addEventListener("touchcancel", this.#onReadOnlyTouchEnd, true);
+	}
+
+	#stopReadOnlyDrag() {
+		const session = this.#readOnlyDragSession;
+		if (!session) return;
+		if (session.scrollRaf) {
+			cancelAnimationFrame(session.scrollRaf);
+			session.scrollRaf = 0;
+		}
+		this.#readOnlyDragSession = null;
+		document.removeEventListener("touchmove", this.#onReadOnlyTouchMove, {
+			capture: true,
+		});
+		document.removeEventListener("touchend", this.#onReadOnlyTouchEnd, true);
+		document.removeEventListener("touchcancel", this.#onReadOnlyTouchEnd, true);
+	}
+
+	#resolveReadOnlyDragTouch(touches, session) {
+		if (!touches?.length) return null;
+		if (session.touchId !== null) {
+			for (const touch of touches) {
+				if (touch.identifier === session.touchId) return touch;
+			}
+			return null;
+		}
+		let closest = touches[0];
+		if (touches.length > 1) {
+			let bestDist = Math.hypot(
+				closest.clientX - session.x,
+				closest.clientY - session.y,
+			);
+			for (let i = 1; i < touches.length; i++) {
+				const candidate = touches[i];
+				const dist = Math.hypot(
+					candidate.clientX - session.x,
+					candidate.clientY - session.y,
+				);
+				if (dist < bestDist) {
+					bestDist = dist;
+					closest = candidate;
+				}
+			}
+		}
+		session.touchId = closest.identifier;
+		return closest;
+	}
+
+	#onReadOnlyTouchMove = (event) => {
+		const session = this.#readOnlyDragSession;
+		if (!session) return;
+		const touch = this.#resolveReadOnlyDragTouch(event.touches, session);
+		if (!touch) return;
+		if (event.cancelable) event.preventDefault();
+		session.x = touch.clientX;
+		session.y = touch.clientY;
+		this.#updateReadOnlyDragSelection();
+		this.#syncReadOnlyDragEdgeScroll();
+	};
+
+	#onReadOnlyTouchEnd = (event) => {
+		const session = this.#readOnlyDragSession;
+		if (!session) return;
+		if (session.touchId !== null && event.touches.length > 0) {
+			let ended = false;
+			for (const touch of event.changedTouches) {
+				if (touch.identifier === session.touchId) {
+					ended = true;
+					break;
+				}
+			}
+			if (!ended) return;
+		}
+		this.#stopReadOnlyDrag();
+		this.#readOnlyTouchActive = false;
+		this.#isPointerInteracting = false;
+		if (!this.#enabled) return;
+		if (this.#shouldShowMenu()) {
+			this.#scheduleMenuShow(0);
+			return;
+		}
+		if (!this.#hasSelection()) {
+			this.#menuRequested = false;
+		}
+		this.#hideMenu();
+	};
+
+	#updateReadOnlyDragSelection() {
+		const session = this.#readOnlyDragSession;
+		if (!session || !this.#enabled || !this.#isReadOnly()) return;
+		const pos = this.#safePosAtCoords(session.x, session.y);
+		if (pos == null || pos === session.lastPos) return;
+		session.lastPos = pos;
+		const nextRange = resolveReadOnlyDragSelection(
+			this.#view.state,
+			session.anchorRange,
+			pos,
+		);
+		const currentSelection = this.#view.state.selection;
+		const current = currentSelection.main;
+		if (
+			currentSelection.ranges.length === 1 &&
+			current.anchor === nextRange.anchor &&
+			current.head === nextRange.head
+		) {
+			return;
+		}
+		this.#view.dispatch({
+			selection: EditorSelection.create([nextRange]),
+			userEvent: "select.pointer",
+		});
+	}
+
+	#syncReadOnlyDragEdgeScroll() {
+		const session = this.#readOnlyDragSession;
+		if (!session) return;
+		const scroller = this.#view.scrollDOM;
+		const rect = session.scrollerRect;
+		if (!scroller || !rect) return;
+		const { allowHorizontal } = session;
+		const { horizontal, vertical } = getEdgeScrollDirections({
+			x: session.x,
+			y: session.y,
+			rect,
+			allowHorizontal,
+		});
+		if (horizontal === 0 && vertical === 0) {
+			if (session.scrollRaf) {
+				cancelAnimationFrame(session.scrollRaf);
+				session.scrollRaf = 0;
+			}
+			return;
+		}
+		if (session.scrollRaf) return;
+		const step = () => {
+			if (this.#readOnlyDragSession !== session) return;
+			const dirs = getEdgeScrollDirections({
+				x: session.x,
+				y: session.y,
+				rect,
+				allowHorizontal,
+			});
+			if (dirs.horizontal === 0 && dirs.vertical === 0) {
+				session.scrollRaf = 0;
+				return;
+			}
+			const prevTop = scroller.scrollTop;
+			const prevLeft = scroller.scrollLeft;
+			if (dirs.vertical !== 0) {
+				const proximity =
+					dirs.vertical < 0
+						? (rect.top + EDGE_SCROLL_GAP - session.y) / EDGE_SCROLL_GAP
+						: (session.y - (rect.bottom - EDGE_SCROLL_GAP)) / EDGE_SCROLL_GAP;
+				const delta =
+					EDGE_SCROLL_MIN_STEP +
+					clamp(proximity, 0, 1) * (EDGE_SCROLL_MAX_STEP - EDGE_SCROLL_MIN_STEP);
+				scroller.scrollTop += dirs.vertical * delta;
+			}
+			if (dirs.horizontal !== 0) {
+				const proximity =
+					dirs.horizontal < 0
+						? (rect.left + EDGE_SCROLL_GAP - session.x) / EDGE_SCROLL_GAP
+						: (session.x - (rect.right - EDGE_SCROLL_GAP)) / EDGE_SCROLL_GAP;
+				const delta =
+					EDGE_SCROLL_MIN_STEP +
+					clamp(proximity, 0, 1) * (EDGE_SCROLL_MAX_STEP - EDGE_SCROLL_MIN_STEP);
+				scroller.scrollLeft += dirs.horizontal * delta;
+			}
+			if (scroller.scrollTop !== prevTop || scroller.scrollLeft !== prevLeft) {
+				this.#updateReadOnlyDragSelection();
+				session.scrollRaf = requestAnimationFrame(step);
+			} else {
+				session.scrollRaf = 0;
+			}
+		};
+		session.scrollRaf = requestAnimationFrame(step);
+	}
 
 	#captureReadOnlyTap(event) {
 		this.#readOnlyTapSession = null;
@@ -610,7 +841,13 @@ class TouchSelectionMenuController {
 	}
 
 	#shouldShowMenu() {
-		if (this.#isScrolling || this.#isPointerInteracting) return false;
+		if (
+			this.#isScrolling ||
+			this.#isPointerInteracting ||
+			this.#readOnlyDragSession
+		) {
+			return false;
+		}
 		if (!this.#view.hasFocus && !this.#isReadOnly()) return false;
 		if (
 			!this.#menuRequested &&
