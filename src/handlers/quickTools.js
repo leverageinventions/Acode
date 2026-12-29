@@ -1006,15 +1006,7 @@ function find(skip, backward) {
 		const searchValue = getRefValue($searchInput);
 		const query = applySearchQuery(editor, searchValue);
 		if (!query || !query.search || !query.valid) {
-			if (!searchValue && editor) {
-				const { main } = editor.state.selection;
-				if (!main.empty) {
-					editor.dispatch({
-						selection: { anchor: main.from },
-						userEvent: "select.search",
-					});
-				}
-			}
+			if (!searchValue) collapseEditorSelection(editor);
 			updateSearchState();
 			return;
 		}
@@ -1026,8 +1018,13 @@ function find(skip, backward) {
 		}
 		const steps = Math.max(1, normalizedSkip);
 		const runCommand = backward ? cmFindPrevious : cmFindNext;
+		let found = false;
 		for (let i = 0; i < steps; ++i) {
 			if (!runCommand(editor)) break;
+			found = true;
+		}
+		if (!found && !selectionMatchesQuery(editor, query)) {
+			collapseEditorSelection(editor);
 		}
 	}
 
@@ -1270,6 +1267,17 @@ function clearSearchQuery(editor) {
 	editor.dispatch({
 		effects: setSearchQuery.of(new SearchQuery({ search: "" })),
 	});
+}
+
+function collapseEditorSelection(editor) {
+	if (!editor) return;
+	const { main } = editor.state.selection;
+	if (!main.empty) {
+		editor.dispatch({
+			selection: { anchor: main.from },
+			userEvent: "select.search",
+		});
+	}
 }
 
 function getSelectedText(editor) {
