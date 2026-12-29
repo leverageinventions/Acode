@@ -103,10 +103,23 @@ const scrollImeSelectionIntoView = EditorState.transactionExtender.of((tr) => {
 		!tr.scrollIntoView &&
 		tr.annotation(Transaction.userEvent) === "select" &&
 		tr.newSelection.ranges.length === 1 &&
-		tr.newSelection.main.empty &&
 		!tr.newSelection.eq(tr.startState.selection)
 	) {
-		return { effects: EditorView.scrollIntoView(tr.newSelection.main.head) };
+		const prev = tr.startState.selection.main;
+		const next = tr.newSelection.main;
+		let targetPos = next.head;
+		if (
+			next.from !== prev.from &&
+			(next.to === prev.to || next.to === prev.from)
+		) {
+			targetPos = next.from;
+		} else if (
+			next.to !== prev.to &&
+			(next.from === prev.from || next.from === prev.to)
+		) {
+			targetPos = next.to;
+		}
+		return { effects: EditorView.scrollIntoView(targetPos) };
 	}
 	return null;
 });
