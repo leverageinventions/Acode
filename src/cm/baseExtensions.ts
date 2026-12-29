@@ -12,21 +12,89 @@ import {
 	indentOnInput,
 	syntaxHighlighting,
 } from "@codemirror/language";
-import { highlightSelectionMatches } from "@codemirror/search";
-import type { Extension } from "@codemirror/state";
+import { SearchCursor } from "@codemirror/search";
+import type { Extension, Range } from "@codemirror/state";
 import { EditorState, Prec } from "@codemirror/state";
 import indentationFolding from "./indentationFolding";
 import {
 	crosshairCursor,
+	Decoration,
+	type DecorationSet,
 	drawSelection,
 	dropCursor,
+	EditorView,
 	highlightActiveLine,
 	highlightActiveLineGutter,
 	highlightSpecialChars,
 	keymap,
 	rectangularSelection,
 	tooltips,
+	ViewPlugin,
+	type ViewUpdate,
 } from "@codemirror/view";
+
+const matchDeco = Decoration.mark({ class: "cm-selectionMatch" });
+const toLower = (s: string) => s.toLowerCase();
+
+const selectionMatchBaseTheme = EditorView.baseTheme({
+	".cm-selectionMatch": { backgroundColor: "#99ff7780" },
+	".cm-searchMatch .cm-selectionMatch": { backgroundColor: "transparent" },
+});
+
+// Mirrors @codemirror/search highlightSelectionMatches defaults (minSelectionLength: 1, maxMatches: 100)
+// with case-insensitive SearchCursor matching.
+const matchHighlighter = ViewPlugin.fromClass(
+	class {
+		decorations: DecorationSet;
+
+		constructor(view: EditorView) {
+			this.decorations = this.getDeco(view);
+		}
+
+		update(update: ViewUpdate) {
+			if (update.selectionSet || update.docChanged || update.viewportChanged) {
+				this.decorations = this.getDeco(update.view);
+			}
+		}
+
+		getDeco(view: EditorView): DecorationSet {
+			const { state } = view;
+			const sel = state.selection;
+			if (sel.ranges.length > 1) return Decoration.none;
+			const range = sel.main;
+			if (range.empty) return Decoration.none;
+			const len = range.to - range.from;
+			if (len < 1 || len > 200) return Decoration.none;
+			const query = state.sliceDoc(range.from, range.to);
+			if (!query) return Decoration.none;
+
+			const deco: Range<Decoration>[] = [];
+			for (const part of view.visibleRanges) {
+				const cursor = new SearchCursor(
+					state.doc,
+					query,
+					part.from,
+					part.to,
+					toLower,
+				);
+				while (!cursor.next().done) {
+					const { from, to } = cursor.value;
+					if (from >= range.to || to <= range.from) {
+						deco.push(matchDeco.range(from, to));
+						if (deco.length > 100) return Decoration.none;
+					}
+				}
+			}
+			return Decoration.set(deco);
+		}
+	},
+	{ decorations: (v) => v.decorations },
+);
+
+const caseInsensitiveSelectionMatches: Extension = [
+	selectionMatchBaseTheme,
+	matchHighlighter,
+];
 
 export interface BaseExtensionOptions {
 	autoIndent?: boolean;
@@ -71,7 +139,7 @@ export default function createBaseExtensions(
 	extensions.push(crosshairCursor());
 	if (enableHighlightActiveLine) extensions.push(highlightActiveLine());
 	if (enableHighlightSelectionMatches) {
-		extensions.push(highlightSelectionMatches());
+		extensions.push(caseInsensitiveSelectionMatches);
 	}
 	extensions.push(
 		Prec.highest(keymap.of([{ key: "Tab", run: acceptCompletion }])),
