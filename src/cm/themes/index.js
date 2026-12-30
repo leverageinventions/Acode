@@ -17,6 +17,7 @@ import materialPalenight, {
 import monokai, { config as monokaiConfig } from "./monokai";
 import noctisLilac, { config as noctisLilacConfig } from "./noctisLilac";
 import nord, { config as nordConfig } from "./nord";
+import nppLight, { config as nppLightConfig } from "./nppLight";
 import solarizedDark, { config as solarizedDarkConfig } from "./solarizedDark";
 import solarizedLight, {
 	config as solarizedLightConfig,
@@ -289,6 +290,13 @@ for (const config of catppuccinConfigs) {
 		config,
 	);
 }
+addTheme(
+	nppLightConfig.name,
+	"Notepad++ Light",
+	!!nppLightConfig.dark,
+	() => nppLight(),
+	nppLightConfig,
+);
 
 export default {
 	getThemes,

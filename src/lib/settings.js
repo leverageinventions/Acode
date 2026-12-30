@@ -1,12 +1,10 @@
 import fsOperation from "fileSystem";
 import ThemeBuilder, { DEFAULT_CUSTOM_THEME } from "theme/builder";
 import themes from "theme/list";
-import { getSystemEditorTheme } from "theme/preInstalled";
 import helpers from "utils/helpers";
 import Url from "utils/Url";
 import config from "./config";
 import lang from "./lang";
-import { isDeviceDarkTheme } from "./systemConfiguration";
 
 /**
  * @typedef {object} fileBrowserSettings
@@ -137,7 +135,7 @@ class Settings {
 			uiZoom: 100,
 			fontSize: "13px",
 			cursorWidth: 2,
-			editorTheme: "one_dark",
+			editorTheme: "nppLight",
 			textWrap: false,
 			wrappingIndent: "same",
 			softTab: true,
@@ -241,9 +239,7 @@ class Settings {
 		this.settingsFile = Url.join(DATA_STORAGE, "settings.json");
 
 		this.#defaultSettings.appTheme = "custom";
-		this.#defaultSettings.editorTheme = getSystemEditorTheme(
-			isDeviceDarkTheme(),
-		);
+		this.#defaultSettings.editorTheme = "nppLight";
 
 		this.#initialized = true;
 
