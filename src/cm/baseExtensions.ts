@@ -13,13 +13,11 @@ import {
 	syntaxHighlighting,
 } from "@codemirror/language";
 import { SearchCursor } from "@codemirror/search";
-import type { Extension, Range } from "@codemirror/state";
+import type { Extension } from "@codemirror/state";
 import { EditorState, Prec, Transaction } from "@codemirror/state";
 import indentationFolding from "./indentationFolding";
 import {
 	crosshairCursor,
-	Decoration,
-	type DecorationSet,
 	drawSelection,
 	dropCursor,
 	EditorView,
@@ -27,73 +25,156 @@ import {
 	highlightActiveLineGutter,
 	highlightSpecialChars,
 	keymap,
+	layer,
+	RectangleMarker,
 	rectangularSelection,
 	tooltips,
 	ViewPlugin,
 	type ViewUpdate,
 } from "@codemirror/view";
 
-const matchDeco = Decoration.mark({ class: "cm-selectionMatch" });
 const toLower = (s: string) => s.toLowerCase();
 
 const selectionMatchBaseTheme = EditorView.baseTheme({
+	".cm-selectionMatchLayer": { pointerEvents: "none" },
 	".cm-selectionMatch": { backgroundColor: "#99ff7780" },
-	".cm-searchMatch .cm-selectionMatch": { backgroundColor: "transparent" },
 });
 
+function findLineElement(node: Node | null): HTMLElement | null {
+	let current: Node | null = node;
+	if (current && current.nodeType === Node.TEXT_NODE) {
+		current = current.parentElement;
+	}
+	while (
+		current &&
+		!(current instanceof HTMLElement && current.classList.contains("cm-line"))
+	) {
+		current = current.parentElement;
+	}
+	return current instanceof HTMLElement ? current : null;
+}
+
 // Mirrors @codemirror/search highlightSelectionMatches defaults (minSelectionLength: 1, maxMatches: 100)
-// with case-insensitive SearchCursor matching.
-const matchHighlighter = ViewPlugin.fromClass(
-	class {
-		decorations: DecorationSet;
+// with case-insensitive SearchCursor matching, rendered in a background layer so .cm-line DOM is never mutated.
+const selectionMatchLayer = layer({
+	above: false,
+	class: "cm-selectionMatchLayer",
+	markers(view) {
+		const { state } = view;
+		const sel = state.selection;
+		if (sel.ranges.length > 1) return [];
+		const range = sel.main;
+		if (range.empty) return [];
+		const len = range.to - range.from;
+		if (len < 1 || len > 200) return [];
+		const query = state.sliceDoc(range.from, range.to);
+		if (!query) return [];
 
-		constructor(view: EditorView) {
-			this.decorations = this.getDeco(view);
-		}
-
-		update(update: ViewUpdate) {
-			if (update.selectionSet || update.docChanged || update.viewportChanged) {
-				this.decorations = this.getDeco(update.view);
-			}
-		}
-
-		getDeco(view: EditorView): DecorationSet {
-			const { state } = view;
-			const sel = state.selection;
-			if (sel.ranges.length > 1) return Decoration.none;
-			const range = sel.main;
-			if (range.empty) return Decoration.none;
-			const len = range.to - range.from;
-			if (len < 1 || len > 200) return Decoration.none;
-			const query = state.sliceDoc(range.from, range.to);
-			if (!query) return Decoration.none;
-
-			const deco: Range<Decoration>[] = [];
-			for (const part of view.visibleRanges) {
-				const cursor = new SearchCursor(
-					state.doc,
-					query,
-					part.from,
-					part.to,
-					toLower,
-				);
-				while (!cursor.next().done) {
-					const { from, to } = cursor.value;
-					if (from >= range.to || to <= range.from) {
-						deco.push(matchDeco.range(from, to));
-						if (deco.length > 100) return Decoration.none;
-					}
+		const matchRanges: { from: number; to: number }[] = [];
+		for (const part of view.visibleRanges) {
+			const cursor = new SearchCursor(
+				state.doc,
+				query,
+				part.from,
+				part.to,
+				toLower,
+			);
+			while (!cursor.next().done) {
+				const { from, to } = cursor.value;
+				if (from >= range.to || to <= range.from) {
+					matchRanges.push({ from, to });
+					if (matchRanges.length > 100) return [];
 				}
 			}
-			return Decoration.set(deco);
 		}
+		if (!matchRanges.length) return [];
+
+		const markers: RectangleMarker[] = [];
+		const doc = state.doc;
+		const scaleX = view.scaleX || 1;
+		const scaleY = view.scaleY || 1;
+		const scrollRect = view.scrollDOM.getBoundingClientRect();
+		const baseLeft = scrollRect.left - view.scrollDOM.scrollLeft * scaleX;
+		const baseTop = scrollRect.top - view.scrollDOM.scrollTop * scaleY;
+		const wrappedLineHeight = view.defaultLineHeight * scaleY;
+		const domRange = document.createRange();
+		const lineRectCache = new Map<number, DOMRect | null>();
+
+		for (const match of matchRanges) {
+			const firstLine = doc.lineAt(match.from);
+			const lastLine = doc.lineAt(match.to);
+
+			for (
+				let lineNumber = firstLine.number;
+				lineNumber <= lastLine.number;
+				lineNumber++
+			) {
+				const line = doc.line(lineNumber);
+				const lineFrom = Math.max(match.from, line.from);
+				const lineTo = Math.min(match.to, line.to);
+				if (lineFrom >= lineTo) continue;
+
+				let startNode: Node;
+				try {
+					const start = view.domAtPos(lineFrom);
+					const end = view.domAtPos(lineTo);
+					domRange.setStart(start.node, start.offset);
+					domRange.setEnd(end.node, end.offset);
+					startNode = start.node;
+				} catch {
+					continue;
+				}
+
+				let lineRect = lineRectCache.get(lineNumber);
+				if (lineRect === undefined) {
+					const lineElement = findLineElement(startNode);
+					lineRect = lineElement ? lineElement.getBoundingClientRect() : null;
+					lineRectCache.set(lineNumber, lineRect);
+				}
+				if (!lineRect || lineRect.height <= 0) continue;
+
+				const rects = domRange.getClientRects();
+				for (let i = 0; i < rects.length; i++) {
+					const rect = rects[i];
+					if (rect.width <= 0 || rect.height <= 0) continue;
+
+					const isWrapped =
+						view.lineWrapping && lineRect.height > rect.height * 1.5;
+					let markerTop = lineRect.top;
+					let markerHeight = lineRect.height;
+					if (isWrapped) {
+						markerHeight = Math.max(rect.height, wrappedLineHeight);
+						markerTop = rect.top - (markerHeight - rect.height) / 2;
+					}
+
+					markers.push(
+						new RectangleMarker(
+							"cm-selectionMatch",
+							(rect.left - baseLeft) / scaleX,
+							(markerTop - baseTop) / scaleY,
+							rect.width / scaleX,
+							markerHeight / scaleY,
+						),
+					);
+				}
+			}
+		}
+
+		return markers;
 	},
-	{ decorations: (v) => v.decorations },
-);
+	update(update) {
+		return (
+			update.selectionSet ||
+			update.docChanged ||
+			update.viewportChanged ||
+			update.geometryChanged
+		);
+	},
+});
 
 const caseInsensitiveSelectionMatches: Extension = [
 	selectionMatchBaseTheme,
-	matchHighlighter,
+	selectionMatchLayer,
 ];
 
 const SELECTION_EDGE_GLIDE_MARGIN = 56;

@@ -101,6 +101,7 @@ const persistentSelectionLayer = layer({
 		// Character-exact selection markers constrained to visible ranges
 		const domRange = document.createRange();
 		const newlineWidth = view.defaultCharacterWidth;
+		const wrappedLineHeight = view.defaultLineHeight * scaleY;
 		let lastProcessedLine = -1;
 
 		for (const visibleRange of view.visibleRanges) {
@@ -139,13 +140,17 @@ const persistentSelectionLayer = layer({
 					const lineRect = lineElement.getBoundingClientRect();
 					if (lineRect.height <= 0) continue;
 
+					const endHeight = endCoords.bottom - endCoords.top;
 					const isWrapped =
-						endCoords.bottom - endCoords.top > 0 &&
-						lineRect.height > (endCoords.bottom - endCoords.top) * 1.5;
-					const markerTop = isWrapped ? endCoords.top : lineRect.top;
-					const markerHeight = isWrapped
-						? endCoords.bottom - endCoords.top
-						: lineRect.height;
+						view.lineWrapping &&
+						endHeight > 0 &&
+						lineRect.height > endHeight * 1.5;
+					let markerTop = lineRect.top;
+					let markerHeight = lineRect.height;
+					if (isWrapped) {
+						markerHeight = Math.max(endHeight, wrappedLineHeight);
+						markerTop = endCoords.top - (markerHeight - endHeight) / 2;
+					}
 
 					markers.push(
 						new RectangleMarker(
@@ -190,9 +195,14 @@ const persistentSelectionLayer = layer({
 
 					const extraWidth =
 						includesNewline && i === lastValidIndex ? newlineWidth : 0;
-					const isWrapped = lineRect.height > rect.height * 1.5;
-					const markerTop = isWrapped ? rect.top : lineRect.top;
-					const markerHeight = isWrapped ? rect.height : lineRect.height;
+					const isWrapped =
+						view.lineWrapping && lineRect.height > rect.height * 1.5;
+					let markerTop = lineRect.top;
+					let markerHeight = lineRect.height;
+					if (isWrapped) {
+						markerHeight = Math.max(rect.height, wrappedLineHeight);
+						markerTop = rect.top - (markerHeight - rect.height) / 2;
+					}
 
 					markers.push(
 						new RectangleMarker(
@@ -249,7 +259,6 @@ export const nppLightTheme = EditorView.theme(
 		// Selection and smart highlighting
 		".cm-selectionMatch": {
 			backgroundColor: "#9BFF9B !important",
-			padding: "2px 0 !important",
 		},
 		"&.cm-focused .cm-content ::selection": {
 			backgroundColor: "#75D975 !important",
