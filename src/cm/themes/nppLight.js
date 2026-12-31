@@ -1,6 +1,8 @@
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
+import { Prec } from "@codemirror/state";
 import { EditorView, layer, RectangleMarker } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
+import { findLineElement, resolveRowAlignedBounds } from "../matchLayers";
 
 export const config = {
 	name: "nppLight",
@@ -46,219 +48,180 @@ const createRule = (tagList, styleOptions) => {
 		: null;
 };
 
-const findLineElement = (node) => {
-	let current = node;
-	if (current && current.nodeType === Node.TEXT_NODE) {
-		current = current.parentElement;
-	}
-	while (current && !current.classList?.contains("cm-line")) {
-		current = current.parentElement;
-	}
-	return current;
-};
-
 // Custom background layer for opaque active line and character-exact persistent selection
-const persistentSelectionLayer = layer({
-	above: false,
-	markers(view) {
-		const { from, to, head } = view.state.selection.main;
-		const doc = view.state.doc;
-		const markers = [];
-		const scaleX = view.scaleX || 1;
-		const scaleY = view.scaleY || 1;
-		const scrollRect = view.scrollDOM.getBoundingClientRect();
-		const baseLeft = scrollRect.left - view.scrollDOM.scrollLeft * scaleX;
-		const baseTop = scrollRect.top - view.scrollDOM.scrollTop * scaleY;
+const persistentSelectionLayer = Prec.low(
+	layer({
+		above: false,
+		markers(view) {
+			const { from, to, head } = view.state.selection.main;
+			const doc = view.state.doc;
+			const markers = [];
+			const scaleX = view.scaleX || 1;
+			const scaleY = view.scaleY || 1;
+			const scrollRect = view.scrollDOM.getBoundingClientRect();
+			const baseLeft = scrollRect.left - view.scrollDOM.scrollLeft * scaleX;
+			const baseTop = scrollRect.top - view.scrollDOM.scrollTop * scaleY;
 
-		// Opaque active line highlight (rendered beneath selection markers)
-		const activeLine = doc.lineAt(head);
-		try {
-			const activeLineElement = findLineElement(
-				view.domAtPos(activeLine.from).node,
-			);
-			if (activeLineElement) {
-				const lineRect = activeLineElement.getBoundingClientRect();
-				if (lineRect.width > 0 && lineRect.height > 0) {
-					markers.push(
-						new RectangleMarker(
-							"cm-activeLinePersistent",
-							(lineRect.left - baseLeft) / scaleX,
-							(lineRect.top - baseTop) / scaleY,
-							lineRect.width / scaleX,
-							lineRect.height / scaleY,
-						),
-					);
+			// Opaque active line highlight (rendered beneath selection markers)
+			const activeLine = doc.lineAt(head);
+			try {
+				const activeLineElement = findLineElement(
+					view.domAtPos(activeLine.from).node,
+				);
+				if (activeLineElement) {
+					const lineRect = activeLineElement.getBoundingClientRect();
+					if (lineRect.width > 0 && lineRect.height > 0) {
+						markers.push(
+							new RectangleMarker(
+								"cm-activeLinePersistent",
+								(lineRect.left - baseLeft) / scaleX,
+								(lineRect.top - baseTop) / scaleY,
+								lineRect.width / scaleX,
+								lineRect.height / scaleY,
+							),
+						);
+					}
 				}
+			} catch (e) {
+				// Active line is outside the rendered viewport
 			}
-		} catch (e) {
-			// Active line is outside the rendered viewport
-		}
 
-		if (from === to) {
-			return markers;
-		}
+			if (from === to) {
+				return markers;
+			}
 
-		// Character-exact selection markers constrained to visible ranges
-		const domRange = document.createRange();
-		const newlineWidth = view.defaultCharacterWidth;
-		const wrappedLineHeight = view.defaultLineHeight * scaleY;
-		let lastProcessedLine = -1;
+			// Character-exact selection markers constrained to visible ranges
+			const domRange = document.createRange();
+			const newlineWidth = view.defaultCharacterWidth;
+			const wrappedLineHeight = view.defaultLineHeight * scaleY;
+			let lastProcessedLine = -1;
 
-		for (const visibleRange of view.visibleRanges) {
-			const rangeFrom = Math.max(from, visibleRange.from);
-			const rangeTo = Math.min(to, visibleRange.to);
-			if (rangeFrom > rangeTo) continue;
-			if (rangeFrom === rangeTo && to <= rangeTo) continue;
+			for (const visibleRange of view.visibleRanges) {
+				const rangeFrom = Math.max(from, visibleRange.from);
+				const rangeTo = Math.min(to, visibleRange.to);
+				if (rangeFrom > rangeTo) continue;
+				if (rangeFrom === rangeTo && to <= rangeTo) continue;
 
-			const firstLine = doc.lineAt(rangeFrom);
-			const lastLine = doc.lineAt(rangeTo);
-			const startLineNumber = Math.max(firstLine.number, lastProcessedLine + 1);
+				const firstLine = doc.lineAt(rangeFrom);
+				const lastLine = doc.lineAt(rangeTo);
+				const startLineNumber = Math.max(
+					firstLine.number,
+					lastProcessedLine + 1,
+				);
 
-			for (
-				let lineNumber = startLineNumber;
-				lineNumber <= lastLine.number;
-				lineNumber++
-			) {
-				lastProcessedLine = lineNumber;
-				const line = doc.line(lineNumber);
-				const lineFrom = Math.max(from, line.from);
-				const lineTo = Math.min(to, line.to);
-				const includesNewline = to > line.to;
+				for (
+					let lineNumber = startLineNumber;
+					lineNumber <= lastLine.number;
+					lineNumber++
+				) {
+					lastProcessedLine = lineNumber;
+					const line = doc.line(lineNumber);
+					const lineFrom = Math.max(from, line.from);
+					const lineTo = Math.min(to, line.to);
+					const includesNewline = to > line.to;
 
-				// Empty line or selection starting at a trailing newline
-				if (lineFrom >= lineTo) {
-					if (!includesNewline) continue;
-					const endCoords = view.coordsAtPos(line.to);
-					if (!endCoords) continue;
+					// Empty line or selection starting at a trailing newline
+					if (lineFrom >= lineTo) {
+						if (!includesNewline) continue;
+						const endCoords = view.coordsAtPos(line.to);
+						if (!endCoords) continue;
+						let lineElement = null;
+						try {
+							lineElement = findLineElement(view.domAtPos(line.from).node);
+						} catch (e) {
+							continue;
+						}
+						if (!lineElement) continue;
+						const lineRect = lineElement.getBoundingClientRect();
+						if (lineRect.height <= 0) continue;
+
+						const { top: markerTop, height: markerHeight } =
+							resolveRowAlignedBounds(
+								lineRect,
+								endCoords.top,
+								endCoords.bottom - endCoords.top,
+								wrappedLineHeight,
+								view.lineWrapping,
+							);
+
+						markers.push(
+							new RectangleMarker(
+								"cm-selectionPersistent",
+								(endCoords.left - baseLeft) / scaleX,
+								(markerTop - baseTop) / scaleY,
+								newlineWidth,
+								markerHeight / scaleY,
+							),
+						);
+						continue;
+					}
+
+					// Selected text range with optional newline indicator on the final visual line
 					let lineElement = null;
 					try {
-						lineElement = findLineElement(view.domAtPos(line.from).node);
+						const start = view.domAtPos(lineFrom);
+						const end = view.domAtPos(lineTo);
+						domRange.setStart(start.node, start.offset);
+						domRange.setEnd(end.node, end.offset);
+						lineElement = findLineElement(start.node);
 					} catch (e) {
 						continue;
 					}
 					if (!lineElement) continue;
+
 					const lineRect = lineElement.getBoundingClientRect();
 					if (lineRect.height <= 0) continue;
 
-					const endHeight = endCoords.bottom - endCoords.top;
-					const isWrapped =
-						view.lineWrapping &&
-						endHeight > 0 &&
-						lineRect.height > endHeight * 1.5;
-					let markerTop = lineRect.top;
-					let markerHeight = lineRect.height;
-					if (isWrapped) {
-						const baseRowHeight = Math.max(endHeight, wrappedLineHeight);
-						const lineCount = Math.max(
-							1,
-							Math.round(lineRect.height / baseRowHeight),
-						);
-						const rowHeight = lineRect.height / lineCount;
-						const rowIndex = Math.min(
-							lineCount - 1,
-							Math.max(
-								0,
-								Math.floor(
-									(endCoords.top + endHeight / 2 - lineRect.top) / rowHeight,
-								),
+					const rects = domRange.getClientRects();
+					let lastValidIndex = -1;
+					for (let i = rects.length - 1; i >= 0; i--) {
+						if (rects[i].width > 0 && rects[i].height > 0) {
+							lastValidIndex = i;
+							break;
+						}
+					}
+
+					for (let i = 0; i < rects.length; i++) {
+						const rect = rects[i];
+						if (rect.width <= 0 || rect.height <= 0) continue;
+
+						const extraWidth =
+							includesNewline && i === lastValidIndex ? newlineWidth : 0;
+						const { top: markerTop, height: markerHeight } =
+							resolveRowAlignedBounds(
+								lineRect,
+								rect.top,
+								rect.height,
+								wrappedLineHeight,
+								view.lineWrapping,
+							);
+
+						markers.push(
+							new RectangleMarker(
+								"cm-selectionPersistent",
+								(rect.left - baseLeft) / scaleX,
+								(markerTop - baseTop) / scaleY,
+								rect.width / scaleX + extraWidth,
+								markerHeight / scaleY,
 							),
 						);
-						markerTop = lineRect.top + rowIndex * rowHeight;
-						markerHeight = rowHeight;
 					}
-
-					markers.push(
-						new RectangleMarker(
-							"cm-selectionPersistent",
-							(endCoords.left - baseLeft) / scaleX,
-							(markerTop - baseTop) / scaleY,
-							newlineWidth,
-							markerHeight / scaleY,
-						),
-					);
-					continue;
-				}
-
-				// Selected text range with optional newline indicator on the final visual line
-				let lineElement = null;
-				try {
-					const start = view.domAtPos(lineFrom);
-					const end = view.domAtPos(lineTo);
-					domRange.setStart(start.node, start.offset);
-					domRange.setEnd(end.node, end.offset);
-					lineElement = findLineElement(start.node);
-				} catch (e) {
-					continue;
-				}
-				if (!lineElement) continue;
-
-				const lineRect = lineElement.getBoundingClientRect();
-				if (lineRect.height <= 0) continue;
-
-				const rects = domRange.getClientRects();
-				let lastValidIndex = -1;
-				for (let i = rects.length - 1; i >= 0; i--) {
-					if (rects[i].width > 0 && rects[i].height > 0) {
-						lastValidIndex = i;
-						break;
-					}
-				}
-
-				for (let i = 0; i < rects.length; i++) {
-					const rect = rects[i];
-					if (rect.width <= 0 || rect.height <= 0) continue;
-
-					const extraWidth =
-						includesNewline && i === lastValidIndex ? newlineWidth : 0;
-					const isWrapped =
-						view.lineWrapping && lineRect.height > rect.height * 1.5;
-					let markerTop = lineRect.top;
-					let markerHeight = lineRect.height;
-					if (isWrapped) {
-						const baseRowHeight = Math.max(rect.height, wrappedLineHeight);
-						const lineCount = Math.max(
-							1,
-							Math.round(lineRect.height / baseRowHeight),
-						);
-						const rowHeight = lineRect.height / lineCount;
-						const rowIndex = Math.min(
-							lineCount - 1,
-							Math.max(
-								0,
-								Math.floor(
-									(rect.top + rect.height / 2 - lineRect.top) / rowHeight,
-								),
-							),
-						);
-						markerTop = lineRect.top + rowIndex * rowHeight;
-						markerHeight = rowHeight;
-					}
-
-					markers.push(
-						new RectangleMarker(
-							"cm-selectionPersistent",
-							(rect.left - baseLeft) / scaleX,
-							(markerTop - baseTop) / scaleY,
-							rect.width / scaleX + extraWidth,
-							markerHeight / scaleY,
-						),
-					);
 				}
 			}
-		}
 
-		return markers;
-	},
-	update(update) {
-		return (
-			update.selectionSet ||
-			update.docChanged ||
-			update.viewportChanged ||
-			update.geometryChanged
-		);
-	},
-	class: "cm-selectionPersistentLayer",
-});
+			return markers;
+		},
+		update(update) {
+			return (
+				update.selectionSet ||
+				update.docChanged ||
+				update.viewportChanged ||
+				update.geometryChanged
+			);
+		},
+		class: "cm-selectionPersistentLayer",
+	}),
+);
 
 export const nppLightTheme = EditorView.theme(
 	{
@@ -310,11 +273,9 @@ export const nppLightTheme = EditorView.theme(
 		// Search matches
 		".cm-searchMatch": {
 			backgroundColor: "#F9EFCE !important",
-			padding: "2px 0 !important",
 		},
 		".cm-searchMatch.cm-searchMatch-selected": {
-			backgroundColor: "#F1D98A !important",
-			padding: "2px 0 !important",
+			backgroundColor: "#75D975 !important",
 		},
 
 		// Matching brackets: #FF0000, Bold, white background

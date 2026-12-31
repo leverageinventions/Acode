@@ -1,6 +1,6 @@
 import type { Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import searchMatchHighlighter from "./searchMatchHighlighter";
+import { searchMatchLayer } from "./matchLayers";
 
 interface MainEditorExtensionOptions {
 	emmetExtensions?: Extension[];
@@ -53,7 +53,7 @@ export function createMainEditorExtensions(
 	pushExtension(extensions, options.touchSelectionUpdateExtension);
 	pushExtension(extensions, options.quickToolsModifierInputExtension);
 	if (options.searchExtension != null) {
-		extensions.push(options.searchExtension, searchMatchHighlighter);
+		extensions.push(options.searchExtension, searchMatchLayer);
 	}
 	pushExtension(extensions, options.readOnlyExtension);
 
