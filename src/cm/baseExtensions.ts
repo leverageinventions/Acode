@@ -361,6 +361,29 @@ const selectionEdgeHorizontalGlide = ViewPlugin.fromClass(
 	},
 );
 
+function clearStaleForceSelection(view: EditorView): void {
+	if (view.hasFocus) return;
+	const docView = (view as any).docView;
+	if (docView?.forceSelection) {
+		docView.forceSelection = false;
+	}
+}
+
+const clearUnfocusedForceSelection: Extension = [
+	ViewPlugin.fromClass(
+		class {
+			docViewUpdate(view: EditorView) {
+				clearStaleForceSelection(view);
+			}
+		},
+	),
+	EditorView.domEventHandlers({
+		pointerdown(_event, view) {
+			clearStaleForceSelection(view);
+		},
+	}),
+];
+
 export interface BaseExtensionOptions {
 	autoIndent?: boolean;
 	codeFolding?: boolean;
@@ -396,6 +419,7 @@ export default function createBaseExtensions(
 	extensions.push(EditorState.allowMultipleSelections.of(true));
 	extensions.push(scrollImeSelectionIntoView);
 	extensions.push(selectionEdgeHorizontalGlide);
+	extensions.push(clearUnfocusedForceSelection);
 	if (autoIndent) extensions.push(indentOnInput());
 	extensions.push(
 		syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
