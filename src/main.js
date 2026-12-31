@@ -352,10 +352,10 @@ async function onDeviceReady() {
 		window.log("error", error);
 		toast(`Error: ${error.message}`);
 	} finally {
-		setTimeout(async () => {
-			document.body.removeAttribute("data-small-msg");
-			app.classList.remove("loading", "splash");
+		document.body.removeAttribute("data-small-msg");
+		app.classList.remove("loading", "splash");
 
+		setTimeout(async () => {
 			// load plugins
 			try {
 				await loadPlugins();
@@ -399,7 +399,7 @@ async function onDeviceReady() {
 
 			fetchPromotions();
 			startAd();
-		}, 500);
+		}, 0);
 	}
 
 	await promptUpdateCheckConsent();
