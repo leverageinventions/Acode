@@ -143,8 +143,23 @@ const selectionMatchLayer = layer({
 					let markerTop = lineRect.top;
 					let markerHeight = lineRect.height;
 					if (isWrapped) {
-						markerHeight = Math.max(rect.height, wrappedLineHeight);
-						markerTop = rect.top - (markerHeight - rect.height) / 2;
+						const baseRowHeight = Math.max(rect.height, wrappedLineHeight);
+						const lineCount = Math.max(
+							1,
+							Math.round(lineRect.height / baseRowHeight),
+						);
+						const rowHeight = lineRect.height / lineCount;
+						const rowIndex = Math.min(
+							lineCount - 1,
+							Math.max(
+								0,
+								Math.floor(
+									(rect.top + rect.height / 2 - lineRect.top) / rowHeight,
+								),
+							),
+						);
+						markerTop = lineRect.top + rowIndex * rowHeight;
+						markerHeight = rowHeight;
 					}
 
 					markers.push(

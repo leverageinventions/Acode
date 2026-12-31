@@ -148,8 +148,23 @@ const persistentSelectionLayer = layer({
 					let markerTop = lineRect.top;
 					let markerHeight = lineRect.height;
 					if (isWrapped) {
-						markerHeight = Math.max(endHeight, wrappedLineHeight);
-						markerTop = endCoords.top - (markerHeight - endHeight) / 2;
+						const baseRowHeight = Math.max(endHeight, wrappedLineHeight);
+						const lineCount = Math.max(
+							1,
+							Math.round(lineRect.height / baseRowHeight),
+						);
+						const rowHeight = lineRect.height / lineCount;
+						const rowIndex = Math.min(
+							lineCount - 1,
+							Math.max(
+								0,
+								Math.floor(
+									(endCoords.top + endHeight / 2 - lineRect.top) / rowHeight,
+								),
+							),
+						);
+						markerTop = lineRect.top + rowIndex * rowHeight;
+						markerHeight = rowHeight;
 					}
 
 					markers.push(
@@ -200,8 +215,23 @@ const persistentSelectionLayer = layer({
 					let markerTop = lineRect.top;
 					let markerHeight = lineRect.height;
 					if (isWrapped) {
-						markerHeight = Math.max(rect.height, wrappedLineHeight);
-						markerTop = rect.top - (markerHeight - rect.height) / 2;
+						const baseRowHeight = Math.max(rect.height, wrappedLineHeight);
+						const lineCount = Math.max(
+							1,
+							Math.round(lineRect.height / baseRowHeight),
+						);
+						const rowHeight = lineRect.height / lineCount;
+						const rowIndex = Math.min(
+							lineCount - 1,
+							Math.max(
+								0,
+								Math.floor(
+									(rect.top + rect.height / 2 - lineRect.top) / rowHeight,
+								),
+							),
+						);
+						markerTop = lineRect.top + rowIndex * rowHeight;
+						markerHeight = rowHeight;
 					}
 
 					markers.push(
@@ -280,11 +310,11 @@ export const nppLightTheme = EditorView.theme(
 		// Search matches
 		".cm-searchMatch": {
 			backgroundColor: "#F9EFCE !important",
-			padding: "1px 0 !important",
+			padding: "2px 0 !important",
 		},
 		".cm-searchMatch.cm-searchMatch-selected": {
-			backgroundColor: "#75D975 !important",
-			padding: "1px 0 !important",
+			backgroundColor: "#F1D98A !important",
+			padding: "2px 0 !important",
 		},
 
 		// Matching brackets: #FF0000, Bold, white background
