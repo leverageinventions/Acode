@@ -39,16 +39,20 @@ function generateHints() {
 
 function onselect(mode) {
 	const activeFile = editorManager.activeFile;
+	if (!activeFile) return;
 
-	let modeAssociated;
-	try {
-		modeAssociated = helpers.parseJSON(localStorage.modeassoc) || {};
-	} catch (error) {
-		modeAssociated = {};
+	const ext = Path.extname(activeFile.filename);
+	if (ext) {
+		let modeAssociated;
+		try {
+			modeAssociated = helpers.parseJSON(localStorage.modeassoc) || {};
+		} catch (error) {
+			modeAssociated = {};
+		}
+
+		modeAssociated[ext] = mode;
+		localStorage.modeassoc = JSON.stringify(modeAssociated);
 	}
-
-	modeAssociated[Path.extname(activeFile.filename)] = mode;
-	localStorage.modeassoc = JSON.stringify(modeAssociated);
 
 	activeFile.setMode(mode);
 }

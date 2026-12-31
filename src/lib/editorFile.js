@@ -1503,7 +1503,7 @@ export default class EditorFile {
 		if (!mode) {
 			const ext = Path.extname(this.filename);
 			const modes = helpers.parseJSON(localStorage.modeassoc);
-			if (modes?.[ext]) {
+			if (ext && modes?.[ext]) {
 				mode = modes[ext];
 			}
 		}
@@ -1514,9 +1514,15 @@ export default class EditorFile {
 		}
 		mode = modeInfo?.name || String(mode || "text").toLowerCase();
 
+		const prevMode = this.currentMode;
+		const prevLanguageExtension = this.currentLanguageExtension;
+		const nextLanguageExtension = modeInfo?.getExtension() || null;
+		const modeChanged =
+			prevMode !== mode || prevLanguageExtension !== nextLanguageExtension;
+
 		// Store mode info for later use when creating editor view
 		this.currentMode = mode;
-		this.currentLanguageExtension = modeInfo?.getExtension() || null;
+		this.currentLanguageExtension = nextLanguageExtension;
 		this.__cmCachedLanguageExtension = null;
 		this.__cmCachedLanguageSignature = null;
 		if (options.recommend !== false) {
@@ -1527,6 +1533,10 @@ export default class EditorFile {
 		this.#tab.lead(
 			<span className={this.icon} style={{ paddingRight: "5px" }}></span>,
 		);
+
+		if (modeChanged && this.loaded && !this.loading) {
+			editorManager.emit("update:mode", this);
+		}
 	}
 
 	/**

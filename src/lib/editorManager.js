@@ -2693,13 +2693,12 @@ async function EditorManager($header, $body) {
 
 	function shouldApplyLanguage(file, state, languageSignature) {
 		const langExtFn = file?.currentLanguageExtension;
+		if (file.__cmLanguageSignature !== languageSignature) return true;
 		if (typeof langExtFn !== "function") return false;
 		const isPlainText =
 			String(file?.currentMode || "").toLowerCase() === "text";
 		return (
-			file.__cmLanguageSignature !== languageSignature ||
-			!file.__cmLanguageReady ||
-			(!isPlainText && !hasLanguageSupport(state))
+			!file.__cmLanguageReady || (!isPlainText && !hasLanguageSupport(state))
 		);
 	}
 
@@ -2729,6 +2728,8 @@ async function EditorManager($header, $body) {
 	}
 
 	function resolveLanguageExtension(file, languageSignature, warnKey) {
+		const loadToken = (file.__cmLanguageRequestToken || 0) + 1;
+		file.__cmLanguageRequestToken = loadToken;
 		const langExtFn = file.currentLanguageExtension;
 		if (typeof langExtFn !== "function") {
 			markLanguageReady(file, languageSignature, true);
@@ -2756,7 +2757,10 @@ async function EditorManager($header, $body) {
 			markLanguageReady(file, languageSignature, false);
 			result
 				.then((ext) => {
-					if (file.__cmLanguageSignature !== languageSignature) {
+					if (
+						file.__cmLanguageRequestToken !== loadToken ||
+						file.__cmLanguageSignature !== languageSignature
+					) {
 						return;
 					}
 					file.__cmCachedLanguageExtension = ext || [];
@@ -2775,6 +2779,12 @@ async function EditorManager($header, $body) {
 					);
 				})
 				.catch(() => {
+					if (
+						file.__cmLanguageRequestToken !== loadToken ||
+						file.__cmLanguageSignature !== languageSignature
+					) {
+						return;
+					}
 					markLanguageReady(file, languageSignature, true);
 				});
 			return [];
@@ -3769,6 +3779,43 @@ async function EditorManager($header, $body) {
 			// Re-apply file to editor to update language/syntax highlighting
 			applyFileToEditor(file, { forceRecreate: true });
 		}
+	});
+
+	manager.on(["update:mode"], (file) => {
+		if (file?.type !== "editor" || !file.loaded || file.loading) return;
+		const pane = getFilePane(file);
+		if (!pane?.editor || pane.activeFile?.id !== file.id) return;
+		if (!file.__cmSessionReady) return;
+
+		const extensionSignature = getEditorExtensionSignature(file);
+		const languageSignature = getFileLanguageSignature(
+			file,
+			extensionSignature,
+		);
+
+		if (file.__cmExtensionSignature === extensionSignature) {
+			const ext = resolveLanguageExtension(
+				file,
+				languageSignature,
+				"mode-change-reconfigure",
+			);
+			if (file.__cmLanguageReady) {
+				dispatchLanguageExtension(
+					file,
+					languageSignature,
+					ext,
+					"mode-change-reconfigure",
+					pane.editor,
+				);
+			}
+			scheduleLspForFile(file);
+			return;
+		}
+
+		file.session = getRawEditorState(pane.editor.state);
+		file.lastScrollTop = pane.editor.scrollDOM?.scrollTop ?? 0;
+		file.lastScrollLeft = pane.editor.scrollDOM?.scrollLeft ?? 0;
+		applyFileToPaneEditor(file, pane, { forceRecreate: true });
 	});
 
 	return manager;
