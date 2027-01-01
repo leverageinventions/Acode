@@ -22,7 +22,8 @@ export default function formatterSettings(languageName) {
 			const extList = String(extensions)
 				.split("|")
 				.filter((e) => e && !e.startsWith("^"));
-			const options = acode.getFormatterFor(extList);
+			const lookupKeys = [...new Set([...extList, name].filter(Boolean))];
+			const options = acode.getFormatterFor(lookupKeys);
 			const sampleExt = extList[0] || name;
 
 			return {
