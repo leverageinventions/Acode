@@ -20,7 +20,6 @@ import tag from "html-tag-js";
 import mimeTypes from "mime-types";
 import { applyHighlightStyles } from "utils/codeHighlight";
 import helpers from "utils/helpers";
-import Path from "utils/Path";
 import { readRemoteFilePreview } from "utils/remoteFilePreview";
 import Url from "utils/Url";
 import config from "./config";
@@ -1510,12 +1509,6 @@ export default class EditorFile {
 			this.explicitMode = mode;
 		} else if (this.explicitMode) {
 			mode = this.explicitMode;
-		} else {
-			const ext = Path.extname(this.filename);
-			const modes = helpers.parseJSON(localStorage.modeassoc);
-			if (ext && modes?.[ext]) {
-				mode = modes[ext];
-			}
 		}
 
 		let modeInfo = mode ? getMode(mode) : null;
