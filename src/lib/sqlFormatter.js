@@ -44,6 +44,7 @@ export async function formatActiveFileWithSqlFormatter() {
 			dialect,
 			useTabs: !appSettings?.value?.softTab,
 			tabWidth,
+			expressionWidth: 80,
 			keywordCase: "upper",
 			dataTypeCase: "preserve",
 			functionCase: "preserve",
