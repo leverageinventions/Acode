@@ -52,6 +52,7 @@ import Logger from "lib/logger";
 import notificationManager from "lib/notificationManager";
 import openFolder, { addedFolder } from "lib/openFolder";
 import { registerPrettierFormatter } from "lib/registerPrettierFormatter";
+import { registerSqlFormatter } from "lib/registerSqlFormatter";
 import restoreFiles from "lib/restoreFiles";
 import settings from "lib/settings";
 import { migrateLegacySftpProfiles } from "lib/sftpProfiles";
@@ -319,6 +320,7 @@ async function onDeviceReady() {
 	fonts.injectFontFace("MesloLGS NF Regular");
 
 	registerPrettierFormatter();
+	registerSqlFormatter();
 
 	acode.setLoadingMessage("Loading language...");
 	await lang.set(settings.value.lang);

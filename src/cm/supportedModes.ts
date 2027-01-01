@@ -267,3 +267,150 @@ addMode("Astro", "astro", "Astro", async () => {
 	const { astro } = await import("./modes/astro");
 	return astro({ autoCloseTags: await shouldAutoCloseTags() });
 });
+
+// BigQuery isn't bundled in @codemirror/language-data. Register it lazily using
+// a custom SQLDialect extending StandardSQL keywords and types.
+let bigQueryDialectPromise: Promise<Extension> | null = null;
+addMode("bigquery", "", "BigQuery", () => {
+	if (!bigQueryDialectPromise) {
+		bigQueryDialectPromise = import("@codemirror/lang-sql").then(
+			({ sql, SQLDialect, StandardSQL }) => {
+				const standardWords = (
+					StandardSQL as unknown as {
+						dialect?: { words?: Record<string, number> };
+					}
+				).dialect?.words;
+				const standardKeywords: string[] = [];
+				const standardTypes: string[] = [];
+				if (standardWords) {
+					const keywordToken = standardWords.select;
+					const typeToken = standardWords.int;
+					for (const [word, token] of Object.entries(standardWords)) {
+						if (token === keywordToken) standardKeywords.push(word);
+						else if (token === typeToken) standardTypes.push(word);
+					}
+				}
+
+				const BigQueryDialect = SQLDialect.define({
+					hashComments: true,
+					identifierQuotes: "`",
+					doubleQuotedStrings: true,
+					backslashEscapes: true,
+					treatBitsAsBytes: true,
+					keywords: [
+						...standardKeywords,
+						"qualify",
+						"unnest",
+						"except",
+						"replace",
+						"safe_cast",
+						"merge",
+						"pivot",
+						"unpivot",
+						"any",
+						"over",
+						"partition",
+						"window",
+						"range",
+						"groups",
+						"ignore",
+						"respect",
+						"nulls",
+						"following",
+						"preceding",
+						"unbounded",
+						"offset",
+						"ordinal",
+						"safe_offset",
+						"safe_ordinal",
+						"tablesample",
+						"system",
+						"percent",
+						"temp",
+						"options",
+						"cluster",
+						"export",
+						"load",
+						"overwrite",
+						"truncate",
+						"clone",
+						"copy",
+						"snapshot",
+						"materialized",
+						"model",
+						"transform",
+						"break",
+						"raise",
+						"format",
+					].join(" "),
+					types: [
+						...standardTypes,
+						"struct",
+						"array",
+						"int64",
+						"float64",
+						"numeric",
+						"bignumeric",
+						"bool",
+						"bytes",
+						"string",
+						"datetime",
+						"geography",
+						"json",
+					].join(" "),
+					builtin: [
+						"regexp_contains",
+						"regexp_extract",
+						"regexp_extract_all",
+						"regexp_replace",
+						"coalesce",
+						"ifnull",
+						"nullif",
+						"countif",
+						"array_agg",
+						"string_agg",
+						"generate_array",
+						"generate_date_array",
+						"generate_timestamp_array",
+						"parse_date",
+						"parse_datetime",
+						"parse_timestamp",
+						"format_date",
+						"format_datetime",
+						"format_timestamp",
+						"date_trunc",
+						"datetime_trunc",
+						"timestamp_trunc",
+						"date_diff",
+						"datetime_diff",
+						"timestamp_diff",
+						"date_add",
+						"date_sub",
+						"current_datetime",
+						"extract",
+						"to_json_string",
+						"json_value",
+						"json_query",
+						"json_extract",
+						"json_extract_scalar",
+						"safe_divide",
+						"safe_multiply",
+						"safe_add",
+						"safe_subtract",
+						"row_number",
+						"rank",
+						"dense_rank",
+						"lead",
+						"lag",
+						"first_value",
+						"last_value",
+						"ntile",
+					].join(" "),
+				});
+
+				return sql({ dialect: BigQueryDialect });
+			},
+		);
+	}
+	return bigQueryDialectPromise;
+});
