@@ -725,77 +725,99 @@ export default {
 				editor.focus();
 			}, 100);
 		};
+		const isLetter = (ch) => /\p{L}/u.test(ch);
+		const isAlphaNum = (ch) => /[\p{L}\p{N}]/u.test(ch);
+		const isCompoundSep = (ch) => ch === "-" || ch === "." || ch === "_";
+		const expandCharRange = (text, offset, predicate) => {
+			let start = offset;
+			let end = offset;
+			while (start > 0 && predicate(text[start - 1])) start--;
+			while (end < text.length && predicate(text[end])) end++;
+			return start < end ? { from: start, to: end } : null;
+		};
+
 		const { from, to } = state.selection.main;
 		const doc = state.doc;
-		const wordRange =
-			state.wordAt(state.selection.main.head) ||
-			(from !== to ? state.wordAt(from) : null);
-		const isWordSelected = wordRange
-			? from === wordRange.from && to === wordRange.to
-			: false;
-		let hyphenFrom = wordRange ? wordRange.from : from;
-		let hyphenTo = wordRange ? wordRange.to : to;
-		if (wordRange) {
-			while (
-				hyphenFrom > 0 &&
-				doc.sliceString(hyphenFrom - 1, hyphenFrom) === "-"
-			) {
-				hyphenFrom--;
-				const prevWord = state.wordAt(hyphenFrom);
-				if (prevWord) hyphenFrom = prevWord.from;
-			}
-			while (
-				hyphenTo < doc.length &&
-				doc.sliceString(hyphenTo, hyphenTo + 1) === "-"
-			) {
-				hyphenTo++;
-				const nextWord = state.wordAt(hyphenTo);
-				if (nextWord) hyphenTo = nextWord.to;
-			}
-		}
-		const hasHyphens = wordRange
-			? hyphenFrom !== wordRange.from || hyphenTo !== wordRange.to
-			: false;
-		const isHyphenSelected = wordRange
-			? from === hyphenFrom && to === hyphenTo
-			: false;
-		if (from !== to && !isWordSelected && !isHyphenSelected) {
-			const fromLine = doc.lineAt(from);
-			let lineFrom = from;
-			if (from !== fromLine.to) {
-				lineFrom =
-					fromLine.number > 1 ? doc.line(fromLine.number - 1).to : fromLine.from;
-			}
-			const endLine = doc.lineAt(to);
-			const lineTo = endLine.to;
-			if (from !== lineFrom || to !== lineTo) {
+
+		if (from === to) {
+			const line = doc.lineAt(from);
+			const offset = from - line.from;
+			const range =
+				expandCharRange(line.text, offset, isLetter) ||
+				expandCharRange(line.text, offset, isAlphaNum);
+			if (range) {
 				dispatch({
-					selection: { anchor: lineFrom, head: lineTo },
+					selection: {
+						anchor: line.from + range.from,
+						head: line.from + range.to,
+					},
 				});
 			}
 			return;
 		}
-		if (
-			wordRange &&
-			((hasHyphens && isHyphenSelected) || (!hasHyphens && isWordSelected))
-		) {
-			const line = doc.lineAt(from);
-			const lineFrom = line.number > 1 ? doc.line(line.number - 1).to : line.from;
-			const lineTo = line.to;
+
+		const fromLine = doc.lineAt(from);
+		const endLine = doc.lineAt(to);
+		if (fromLine.number === endLine.number) {
+			const text = fromLine.text;
+			let start = from - fromLine.from;
+			let end = to - fromLine.from;
+			if (isAlphaNum(text[start])) {
+				while (start > 0) {
+					if (isAlphaNum(text[start - 1])) {
+						start--;
+					} else if (
+						isCompoundSep(text[start - 1]) &&
+						start > 1 &&
+						isAlphaNum(text[start - 2])
+					) {
+						start -= 2;
+					} else {
+						break;
+					}
+				}
+			}
+			if (isAlphaNum(text[end - 1])) {
+				while (end < text.length) {
+					if (isAlphaNum(text[end])) {
+						end++;
+					} else if (
+						isCompoundSep(text[end]) &&
+						end + 1 < text.length &&
+						isAlphaNum(text[end + 1])
+					) {
+						end += 2;
+					} else {
+						break;
+					}
+				}
+			}
+			const compoundFrom = fromLine.from + start;
+			const compoundTo = fromLine.from + end;
+			if (compoundFrom < from || compoundTo > to) {
+				dispatch({
+					selection: { anchor: compoundFrom, head: compoundTo },
+				});
+				return;
+			}
+		}
+
+		let lineFrom = from;
+		if (from !== fromLine.to) {
+			lineFrom =
+				fromLine.number > 1 ? doc.line(fromLine.number - 1).to : fromLine.from;
+		}
+		const lineTo = endLine.to;
+		if (from !== lineFrom || to !== lineTo) {
 			dispatch({
 				selection: { anchor: lineFrom, head: lineTo },
 			});
 			return;
 		}
-		if (isWordSelected && hasHyphens) {
+
+		if (from !== 0 || to !== doc.length) {
 			dispatch({
-				selection: { anchor: hyphenFrom, head: hyphenTo },
-			});
-			return;
-		}
-		if (wordRange) {
-			dispatch({
-				selection: { anchor: wordRange.from, head: wordRange.to },
+				selection: { anchor: 0, head: doc.length },
 			});
 		}
 	},
