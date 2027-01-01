@@ -23,6 +23,10 @@ const SUPPORTED_EXTENSIONS = [
 	"yml",
 	"graphql",
 	"gql",
+	"xml",
+	"svg",
+	"xsl",
+	"xsd",
 ];
 
 export function registerPrettierFormatter() {

@@ -68,8 +68,18 @@ const MODE_TO_PARSER = {
 	yaml: "yaml",
 	yml: "yaml",
 	vue: "vue",
+	xml: "xml",
 	javascript: "babel",
 };
+
+async function getPluginsForParser(parser) {
+	if (parser !== "xml") return PRETTIER_PLUGINS;
+	const xmlPluginModule = await import(
+		/* webpackChunkName: "prettierPluginXml" */ "@prettier/plugin-xml"
+	);
+	const xmlPlugin = xmlPluginModule.default ?? xmlPluginModule;
+	return [...PRETTIER_PLUGINS, xmlPlugin];
+}
 
 export async function formatActiveFileWithPrettier() {
 	const file = editorManager?.activeFile;
@@ -88,10 +98,14 @@ export async function formatActiveFileWithPrettier() {
 	const filepath = file.uri || file.filename || "";
 	try {
 		const config = await resolvePrettierConfig(file);
+		if (parser === "xml" && config.xmlWhitespaceSensitivity == null) {
+			config.xmlWhitespaceSensitivity = "ignore";
+		}
+		const plugins = await getPluginsForParser(parser);
 		const formatted = await prettier.format(source, {
 			...config,
 			parser,
-			plugins: PRETTIER_PLUGINS,
+			plugins,
 			filepath,
 			overrideEditorconfig: true,
 		});
