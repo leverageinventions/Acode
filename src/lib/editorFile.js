@@ -330,6 +330,7 @@ function maybeRecommendLanguageModeExtension(file, modeInfo) {
  * @property {boolean} [deletedFile] file do not exists at source
  * @property {'single' | 'tree'} [SAFMode] storage access framework mode
  * @property {string} [encoding] text encoding
+ * @property {string} [mode] explicit syntax mode override for the tab
  * @property {object} [cursorPos] cursor position
  * @property {number} [scrollLeft] scroll left
  * @property {number} [scrollTop] scroll top
@@ -756,6 +757,7 @@ export default class EditorFile {
 		this.#tab.addEventListener("click", tabOnclick.bind(this));
 		appSettings.on("update:openFileListPos", this.#onFilePosChange);
 		this.pinned = !!options?.pinned;
+		this.explicitMode = options?.mode || null;
 
 		addFile(this);
 		editorManager.emit("new-file", this);
@@ -865,7 +867,10 @@ export default class EditorFile {
 			this.#tab.text = value;
 			this.#name = value;
 
-			if (oldExt !== newExt) this.setMode();
+			if (oldExt !== newExt) {
+				this.explicitMode = null;
+				this.setMode();
+			}
 
 			editorManager.onupdate("rename-file");
 			editorManager.emit("rename-file", this);
@@ -1500,7 +1505,12 @@ export default class EditorFile {
 		this.#emit("changemode", event);
 		if (event.defaultPrevented) return;
 
-		if (!mode) {
+		const isExplicitMode = Boolean(mode);
+		if (isExplicitMode) {
+			this.explicitMode = mode;
+		} else if (this.explicitMode) {
+			mode = this.explicitMode;
+		} else {
 			const ext = Path.extname(this.filename);
 			const modes = helpers.parseJSON(localStorage.modeassoc);
 			if (ext && modes?.[ext]) {
@@ -1534,8 +1544,13 @@ export default class EditorFile {
 			<span className={this.icon} style={{ paddingRight: "5px" }}></span>,
 		);
 
-		if (modeChanged && this.loaded && !this.loading) {
-			editorManager.emit("update:mode", this);
+		if (this.loaded && !this.loading) {
+			if (modeChanged) {
+				editorManager.emit("update:mode", this);
+			}
+			if (isExplicitMode) {
+				editorManager.onupdate("change-mode");
+			}
 		}
 	}
 

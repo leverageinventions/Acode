@@ -78,6 +78,7 @@ export default () => {
 			scrollLeft,
 			editable: file.editable,
 			encoding: file.encoding,
+			mode: file.explicitMode || undefined,
 			render: activeFile?.id === file.id,
 			folds: file.restoredFolds ?? getAllFolds(file.session),
 		};
