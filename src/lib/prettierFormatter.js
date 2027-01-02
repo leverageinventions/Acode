@@ -84,7 +84,9 @@ async function getPluginsForParser(parser) {
 export async function formatActiveFileWithPrettier() {
 	const file = editorManager?.activeFile;
 	const editor = editorManager?.editor;
-	if (!file || file.type !== "editor" || !editor) return false;
+	if (!file || file.type !== "editor" || !editor || editor.state.readOnly) {
+		return false;
+	}
 
 	const modeName = (file.currentMode || "text").toLowerCase();
 	const parser = getParserForMode(modeName);
@@ -102,15 +104,20 @@ export async function formatActiveFileWithPrettier() {
 			config.xmlWhitespaceSensitivity = "ignore";
 		}
 		const plugins = await getPluginsForParser(parser);
-		const formatted = await prettier.format(source, {
-			...config,
-			parser,
-			plugins,
-			filepath,
-			overrideEditorconfig: true,
-		});
+		const formatted = (
+			await prettier.format(source, {
+				...config,
+				parser,
+				plugins,
+				filepath,
+				overrideEditorconfig: true,
+			})
+		).replace(/\r\n?/g, "\n");
 
 		if (formatted === source) return true;
+		if (editorManager?.activeFile !== file || editor.state.doc !== doc) {
+			return false;
+		}
 
 		editor.dispatch({
 			changes: {
