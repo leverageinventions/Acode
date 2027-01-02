@@ -22,6 +22,7 @@ const toLower = (s: string) => s.toLowerCase();
 // search highlighter. Literal searches only need enough context to catch a
 // match that crosses a viewport boundary.
 const REGEXP_SCAN_MARGIN = 250;
+const MAX_SEARCH_MATCH_MARKERS = 400;
 
 export function findLineElement(node: Node | null): HTMLElement | null {
 	let current: Node | null = node;
@@ -275,18 +276,24 @@ const searchMatchLayerExtension = layer({
 		);
 		const selectedRanges = new Map<number, Set<number>>();
 		for (const range of state.selection.ranges) {
+			if (range.empty) continue;
 			let ends = selectedRanges.get(range.from);
 			if (!ends) selectedRanges.set(range.from, (ends = new Set()));
 			ends.add(range.to);
 		}
 
 		const matchRanges: RowAlignedMarkerRange[] = [];
+		let capReached = false;
 		for (const { from, to } of ranges) {
 			const cursor = query.getCursor(state, from, to);
 			for (let result = cursor.next(); !result.done; result = cursor.next()) {
 				const match = result.value;
 				if (match.from >= match.to) continue;
-				const selected = selectedRanges.get(match.from)?.has(match.to) === true;
+				const ends = selectedRanges.get(match.from);
+				const selected = ends?.delete(match.to) === true;
+				if (selected && ends && ends.size === 0) {
+					selectedRanges.delete(match.from);
+				}
 				matchRanges.push({
 					from: match.from,
 					to: match.to,
@@ -294,8 +301,37 @@ const searchMatchLayerExtension = layer({
 						? "cm-searchMatch cm-searchMatch-selected"
 						: "cm-searchMatch",
 				});
+				if (matchRanges.length >= MAX_SEARCH_MATCH_MARKERS) {
+					capReached = true;
+					break;
+				}
+			}
+			if (capReached) break;
+		}
+
+		if (capReached && selectedRanges.size > 0) {
+			const { from: viewportFrom, to: viewportTo } = view.viewport;
+			for (const [selFrom, ends] of selectedRanges) {
+				if (selFrom >= viewportTo) continue;
+				for (const selTo of ends) {
+					if (selTo <= viewportFrom) continue;
+					const cursor = query.getCursor(state, selFrom, selTo);
+					const result = cursor.next();
+					if (
+						!result.done &&
+						result.value.from === selFrom &&
+						result.value.to === selTo
+					) {
+						matchRanges.push({
+							from: selFrom,
+							to: selTo,
+							className: "cm-searchMatch cm-searchMatch-selected",
+						});
+					}
+				}
 			}
 		}
+
 		if (!matchRanges.length) return [];
 
 		return buildRowAlignedMarkers(view, matchRanges);
