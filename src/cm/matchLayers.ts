@@ -79,6 +79,7 @@ export function buildRowAlignedMarkers(
 	const scrollRect = view.scrollDOM.getBoundingClientRect();
 	const baseLeft = scrollRect.left - view.scrollDOM.scrollLeft * scaleX;
 	const baseTop = scrollRect.top - view.scrollDOM.scrollTop * scaleY;
+	const newlineWidth = view.defaultCharacterWidth;
 	const wrappedLineHeight = view.defaultLineHeight * scaleY;
 	const domRange = document.createRange();
 	const lineRectCache = new Map<number, DOMRect | null>();
@@ -102,7 +103,46 @@ export function buildRowAlignedMarkers(
 			const line = doc.line(lineNumber);
 			const lineFrom = Math.max(clampedFrom, line.from);
 			const lineTo = Math.min(clampedTo, line.to);
-			if (lineFrom >= lineTo) continue;
+			const includesNewline = clampedTo > line.to;
+
+			if (lineFrom >= lineTo) {
+				if (!includesNewline) continue;
+
+				const endCoords = view.coordsAtPos(line.to);
+				if (!endCoords) continue;
+
+				let lineRect = lineRectCache.get(lineNumber);
+				if (lineRect === undefined) {
+					try {
+						const lineElement = findLineElement(view.domAtPos(line.to).node);
+						lineRect = lineElement ? lineElement.getBoundingClientRect() : null;
+					} catch {
+						continue;
+					}
+					lineRectCache.set(lineNumber, lineRect);
+				}
+				if (!lineRect || lineRect.height <= 0) continue;
+
+				const { top: markerTop, height: markerHeight } =
+					resolveRowAlignedBounds(
+						lineRect,
+						endCoords.top,
+						endCoords.bottom - endCoords.top,
+						wrappedLineHeight,
+						view.lineWrapping,
+					);
+
+				markers.push(
+					new RectangleMarker(
+						match.className,
+						(endCoords.left - baseLeft) / scaleX,
+						(markerTop - baseTop) / scaleY,
+						newlineWidth,
+						markerHeight / scaleY,
+					),
+				);
+				continue;
+			}
 
 			let startNode: Node;
 			try {
@@ -124,10 +164,22 @@ export function buildRowAlignedMarkers(
 			if (!lineRect || lineRect.height <= 0) continue;
 
 			const rects = domRange.getClientRects();
+			let lastValidIndex = -1;
+			if (includesNewline) {
+				for (let i = rects.length - 1; i >= 0; i--) {
+					if (rects[i].width > 0 && rects[i].height > 0) {
+						lastValidIndex = i;
+						break;
+					}
+				}
+			}
+
 			for (let i = 0; i < rects.length; i++) {
 				const rect = rects[i];
 				if (rect.width <= 0 || rect.height <= 0) continue;
 
+				const extraWidth =
+					includesNewline && i === lastValidIndex ? newlineWidth : 0;
 				const { top: markerTop, height: markerHeight } =
 					resolveRowAlignedBounds(
 						lineRect,
@@ -142,7 +194,7 @@ export function buildRowAlignedMarkers(
 						match.className,
 						(rect.left - baseLeft) / scaleX,
 						(markerTop - baseTop) / scaleY,
-						rect.width / scaleX,
+						rect.width / scaleX + extraWidth,
 						markerHeight / scaleY,
 					),
 				);
