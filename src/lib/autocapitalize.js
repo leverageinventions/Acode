@@ -91,10 +91,10 @@ function initSmartAutocapitalize(editorManager) {
 }
 
 /**
- * Entrypoint for isolated runtime tweaks initialized from src/main.js.
+ * Entrypoint for smart autocapitalize initialized from src/main.js.
  * @param {object} editorManager
  */
-export default function initTweaks(editorManager) {
+export default function initAutocapitalize(editorManager) {
 	if (initialized || !editorManager) return;
 	initialized = true;
 
