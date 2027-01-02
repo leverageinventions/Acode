@@ -949,6 +949,7 @@ function createFileMenu({ top, bottom, toggler }) {
 			const isEditorFile = file.type === "editor";
 			const cmEditor = window.editorManager?.editor;
 			const hasSelection = !!cmEditor && !cmEditor.state.selection.main.empty;
+			const isEnglish = lang.getName(settings.value.lang) === "English";
 			return mustache.render($_fileMenu, {
 				...strings,
 				file_id: file.id,
@@ -956,11 +957,15 @@ function createFileMenu({ top, bottom, toggler }) {
 					? strings["unpin tab"] || "Unpin tab"
 					: strings["pin tab"] || "Pin tab",
 				toggle_pin_tab_icon: file.pinned ? "icon pin-off" : "icon pin",
-				close_tabs_to_right_text:
-					"Close right" || strings["close tabs to right"],
-				close_tabs_to_left_text:
-					"Close left" || strings["close tabs to left"],
-				close_other_tabs_text: "Close others" || strings["close other tabs"],
+				close_tabs_to_right_text: isEnglish
+					? "Close right"
+					: strings["close tabs to right"] || "Close right",
+				close_tabs_to_left_text: isEnglish
+					? "Close left"
+					: strings["close tabs to left"] || "Close left",
+				close_other_tabs_text: isEnglish
+					? "Close others"
+					: strings["close other tabs"] || "Close others",
 				// Use CodeMirror mode stored on EditorFile (set in setMode)
 				file_mode: isEditorFile ? file.currentMode || "" : "",
 				file_encoding: isEditorFile ? encoding : "",

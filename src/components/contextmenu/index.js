@@ -77,28 +77,53 @@ export default function Contextmenu(content, options) {
 
 	let savedSel = null;
 	let savedFile = null;
+	let savedDoc = null;
+	let savedFocusTarget = null;
+	let onEditorFocus = null;
+
+	function clearSavedSelectionListener() {
+		if (savedFocusTarget && onEditorFocus) {
+			savedFocusTarget.removeEventListener("focus", onEditorFocus);
+		}
+		savedFocusTarget = null;
+		onEditorFocus = null;
+		savedSel = null;
+		savedFile = null;
+		savedDoc = null;
+	}
 
 	function show() {
 		const editor = window.editorManager?.editor;
+		clearSavedSelectionListener();
 		if (editor) {
 			const sel = editor.state?.selection;
 			savedSel = sel && !sel.main.empty ? sel : null;
-			savedFile = window.editorManager?.activeFile;
+			savedFile = savedSel ? window.editorManager?.activeFile : null;
+			savedDoc = savedSel ? editor.state?.doc : null;
 			try {
-				editor.contentDOM?.blur();
-				editor.contentDOM?.addEventListener(
-					"focus",
-					() => {
+				const contentDOM = editor.contentDOM;
+				contentDOM?.blur();
+				if (savedSel && contentDOM) {
+					savedFocusTarget = contentDOM;
+					onEditorFocus = () => {
+						const selToRestore = savedSel;
+						const fileToRestore = savedFile;
+						const docToRestore = savedDoc;
+						clearSavedSelectionListener();
 						const currentFile = window.editorManager?.activeFile;
-						if (savedFile === currentFile && savedSel) {
+						if (
+							selToRestore &&
+							fileToRestore === currentFile &&
+							editor.state?.doc === docToRestore
+						) {
 							editor.dispatch({
-								selection: savedSel,
+								selection: selToRestore,
 								scrollIntoView: false,
 							});
 						}
-					},
-					{ once: true },
-				);
+					};
+					contentDOM.addEventListener("focus", onEditorFocus, { once: true });
+				}
 			} catch (err) {}
 			try {
 				document.getSelection()?.removeAllRanges();

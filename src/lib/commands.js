@@ -327,11 +327,9 @@ export default {
 				const hasNewlines = /[\r\n]/.test(text);
 				const hasBackslashes = text.includes("\\");
 				if (hasNewlines || hasBackslashes) {
-					const eolSetting = window.editorManager?.activeFile?.eol;
-					const newlineChar = eolSetting === "windows" ? "\\r\\n" : "\\n";
 					formattedText = text
 						.replace(/\\/g, "\\\\")
-						.replace(/\r\n|\r|\n/g, newlineChar);
+						.replace(/\r\n|\r|\n/g, "\\n");
 				}
 			}
 		}
@@ -741,17 +739,6 @@ export default {
 
 		if (from === to) {
 			const line = doc.lineAt(from);
-			if (line.from === line.to) {
-				if (line.number > 1) {
-					dispatch({
-						selection: {
-							anchor: doc.line(line.number - 1).to,
-							head: line.to,
-						},
-					});
-				}
-				return;
-			}
 			const offset = from - line.from;
 			const range =
 				expandCharRange(line.text, offset, isLetter) ||
@@ -762,6 +749,19 @@ export default {
 						anchor: line.from + range.from,
 						head: line.from + range.to,
 					},
+				});
+				return;
+			}
+			const lineFrom =
+				line.number > 1 ? doc.line(line.number - 1).to : line.from;
+			const lineTo = line.to;
+			if (lineFrom < lineTo) {
+				dispatch({
+					selection: { anchor: lineFrom, head: lineTo },
+				});
+			} else if (doc.length > 0) {
+				dispatch({
+					selection: { anchor: 0, head: doc.length },
 				});
 			}
 			return;
@@ -813,20 +813,12 @@ export default {
 			}
 		}
 
-		const effectiveEnd =
-			to > from + 1 &&
-			doc.sliceString(to - 1, to) === "\n" &&
-			endLine.length > 0
-				? to - 1
-				: to;
-		const lineEndLine =
-			effectiveEnd === to ? endLine : doc.lineAt(effectiveEnd);
 		let lineFrom = from;
 		if (from !== fromLine.to) {
 			lineFrom =
 				fromLine.number > 1 ? doc.line(fromLine.number - 1).to : fromLine.from;
 		}
-		const lineTo = lineEndLine.to;
+		const lineTo = endLine.to;
 		if (from !== lineFrom || to !== lineTo) {
 			dispatch({
 				selection: { anchor: lineFrom, head: lineTo },

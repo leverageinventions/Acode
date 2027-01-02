@@ -1,4 +1,6 @@
 import Contextmenu from "components/contextmenu";
+import lang from "lib/lang";
+import appSettings from "lib/settings";
 
 const EDGE_MARGIN = 8;
 const MENU_WIDTH_ESTIMATE = 240;
@@ -34,7 +36,7 @@ export default function openTabContextMenu(file) {
 
 	const menu = Contextmenu({
 		...positionMenu(file.tab),
-		innerHTML: getMenuItemsHtml,
+		innerHTML: () => getMenuItemsHtml(file),
 	});
 
 	const guardUntil = Date.now() + SYNTHETIC_CLICK_WINDOW;
@@ -173,16 +175,30 @@ function getEventClientPos(e) {
 	return { clientX: e.clientX ?? 0, clientY: e.clientY ?? 0 };
 }
 
-function getMenuItemsHtml() {
-	const file = window.editorManager?.activeFile;
+function getMenuItemsHtml(file) {
 	if (!file || file.type === "page" || file.type === "terminal" || file.loading)
 		return "";
-	const closeText = "Close tab" || strings["close file"];
+	const isEnglish = lang.getName(appSettings.value.lang) === "English";
+	const closeText = isEnglish
+		? "Close tab"
+		: strings["close file"] || "Close tab";
 	const closeAllText = strings["close all"] || "Close all";
-	const closeLeftText = "Close left" || strings["close tabs to left"];
-	const closeRightText = "Close right" || strings["close tabs to right"];
-	const closeOthersText = "Close others" || strings["close other tabs"];
-	const pinText = file.pinned ? "Unpin tab" : "Pin tab";
+	const closeLeftText = isEnglish
+		? "Close left"
+		: strings["close tabs to left"] || "Close left";
+	const closeRightText = isEnglish
+		? "Close right"
+		: strings["close tabs to right"] || "Close right";
+	const closeOthersText = isEnglish
+		? "Close others"
+		: strings["close other tabs"] || "Close others";
+	const pinText = file.pinned
+		? isEnglish
+			? "Unpin tab"
+			: strings["unpin tab"] || "Unpin tab"
+		: isEnglish
+			? "Pin tab"
+			: strings["pin tab"] || "Pin tab";
 	return `
 		<li action="toggle-pin-tab">${pinText}</li>
 		<li action="close-tab">${closeText}</li>
