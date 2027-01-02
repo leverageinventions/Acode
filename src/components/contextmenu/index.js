@@ -61,11 +61,18 @@ export default function Contextmenu(content, options) {
 			transformOrigin: options.transformOrigin,
 		},
 	});
+	function dismissFromMask(e) {
+		e?.preventDefault?.();
+		e?.stopPropagation?.();
+		hide();
+	}
+
 	const $mask = tag("span", {
 		className: "mask",
-		ontouchstart: hide,
-		onmousedown: hide,
+		onmousedown: dismissFromMask,
+		oncontextmenu: dismissFromMask,
 	});
+	$mask.addEventListener("touchstart", dismissFromMask, { passive: false });
 
 	if (Array.isArray(options.items)) {
 		options.items.forEach(([text, action]) => {
@@ -160,6 +167,7 @@ export default function Contextmenu(content, options) {
 	}
 
 	function hide() {
+		if (!$el.isConnected || $el.classList.contains("hide")) return;
 		actionStack.remove("main-menu");
 		$el.onhide();
 		$el.classList.add("hide");
