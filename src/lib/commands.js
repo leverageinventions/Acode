@@ -741,6 +741,17 @@ export default {
 
 		if (from === to) {
 			const line = doc.lineAt(from);
+			if (line.from === line.to) {
+				if (line.number > 1) {
+					dispatch({
+						selection: {
+							anchor: doc.line(line.number - 1).to,
+							head: line.to,
+						},
+					});
+				}
+				return;
+			}
 			const offset = from - line.from;
 			const range =
 				expandCharRange(line.text, offset, isLetter) ||
@@ -802,12 +813,20 @@ export default {
 			}
 		}
 
+		const effectiveEnd =
+			to > from + 1 &&
+			doc.sliceString(to - 1, to) === "\n" &&
+			endLine.length > 0
+				? to - 1
+				: to;
+		const lineEndLine =
+			effectiveEnd === to ? endLine : doc.lineAt(effectiveEnd);
 		let lineFrom = from;
 		if (from !== fromLine.to) {
 			lineFrom =
 				fromLine.number > 1 ? doc.line(fromLine.number - 1).to : fromLine.from;
 		}
-		const lineTo = endLine.to;
+		const lineTo = lineEndLine.to;
 		if (from !== lineFrom || to !== lineTo) {
 			dispatch({
 				selection: { anchor: lineFrom, head: lineTo },
@@ -849,37 +868,222 @@ export default {
 				: null
 			: { open: "/*", close: "*/" };
 
+		const escapeRegExp = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		const canEscapeClose = Boolean(
+			blockTokens && blockTokens.close.length >= 2,
+		);
+		const closePrefix = canEscapeClose ? blockTokens.close.slice(0, -1) : "";
+		const closeLast = canEscapeClose ? blockTokens.close.slice(-1) : "";
+		const escapedClose = canEscapeClose ? `${closePrefix} ${closeLast}` : "";
+		const escapedLen = escapedClose.length;
+		const isEscapedCloseAt = (str, i) =>
+			canEscapeClose &&
+			i + escapedLen <= str.length &&
+			str.startsWith(closePrefix, i) &&
+			/\s/.test(str[i + closePrefix.length]) &&
+			str.startsWith(closeLast, i + closePrefix.length + 1);
+		const escapeBlockClose = (str) => {
+			if (!canEscapeClose || !str.includes(blockTokens.close)) {
+				return str;
+			}
+			return str.replaceAll(blockTokens.close, escapedClose);
+		};
+		const unescapeBlockClose = (str) => {
+			if (
+				!canEscapeClose ||
+				!str.includes(closePrefix) ||
+				!str.includes(closeLast)
+			) {
+				return str;
+			}
+			const { open, close } = blockTokens;
+			let depth = 0;
+			let out = "";
+			let changed = false;
+			for (let i = 0; i < str.length; ) {
+				if (str.startsWith(open, i)) {
+					depth++;
+					out += open;
+					i += open.length;
+				} else if (isEscapedCloseAt(str, i)) {
+					if (depth <= 1) {
+						out += close;
+						depth = 0;
+						changed = true;
+					} else {
+						out += str.slice(i, i + escapedLen);
+						depth--;
+					}
+					i += escapedLen;
+				} else {
+					out += str[i];
+					i++;
+				}
+			}
+			return changed ? out : str;
+		};
+		const hasPrematureEscapedClose = (str) => {
+			if (
+				!canEscapeClose ||
+				!str.includes(closePrefix) ||
+				!str.includes(closeLast)
+			) {
+				return false;
+			}
+			const { open } = blockTokens;
+			let depth = 0;
+			for (let i = 0; i < str.length; ) {
+				if (str.startsWith(open, i)) {
+					depth++;
+					i += open.length;
+				} else if (isEscapedCloseAt(str, i)) {
+					if (depth === 0) return true;
+					depth--;
+					i += escapedLen;
+				} else {
+					i++;
+				}
+			}
+			return false;
+		};
+
 		if (from !== to) {
+			const selected = doc.sliceString(from, to);
+			if (lineToken && !selected.trim()) {
+				const linePrefix = `${lineToken} `;
+				dispatch({
+					changes: [{ from, to, insert: linePrefix }],
+					selection: { anchor: from + linePrefix.length },
+					scrollIntoView: true,
+				});
+				return;
+			}
+
 			if (blockTokens) {
 				const blockStart = `${blockTokens.open} `;
 				const blockEnd = ` ${blockTokens.close}`;
+				const escapedBlockEnd = canEscapeClose ? ` ${escapedClose}` : "";
 				const startLen = blockStart.length;
 				const endLen = blockEnd.length;
+				const escapedEndLen = escapedBlockEnd.length;
 				const hasBlockBefore =
 					from >= startLen &&
 					doc.sliceString(from - startLen, from) === blockStart;
-				const hasBlockAfter =
+				const hasLiteralBlockAfter =
 					to + endLen <= doc.length &&
 					doc.sliceString(to, to + endLen) === blockEnd;
-				if (hasBlockBefore && hasBlockAfter) {
+				const hasEscapedBlockAfter =
+					canEscapeClose &&
+					to + escapedEndLen <= doc.length &&
+					doc.sliceString(to, to + escapedEndLen) === escapedBlockEnd;
+				if (
+					hasBlockBefore &&
+					hasLiteralBlockAfter &&
+					!selected.includes(blockTokens.close)
+				) {
+					const unescaped = unescapeBlockClose(selected);
+					if (unescaped === selected) {
+						dispatch({
+							changes: [
+								{ from: from - startLen, to: from, insert: "" },
+								{ from: to, to: to + endLen, insert: "" },
+							],
+							selection: { anchor: from - startLen, head: to - startLen },
+							scrollIntoView: true,
+						});
+					} else {
+						dispatch({
+							changes: [
+								{ from: from - startLen, to: to + endLen, insert: unescaped },
+							],
+							selection: {
+								anchor: from - startLen,
+								head: from - startLen + unescaped.length,
+							},
+							scrollIntoView: true,
+						});
+					}
+					return;
+				}
+				if (
+					hasBlockBefore &&
+					hasEscapedBlockAfter &&
+					!selected.includes(blockTokens.close) &&
+					!hasPrematureEscapedClose(selected)
+				) {
 					dispatch({
 						changes: [
 							{ from: from - startLen, to: from, insert: "" },
-							{ from: to, to: to + endLen, insert: "" },
+							{ from: to, to: to + escapedEndLen, insert: "" },
 						],
 						selection: { anchor: from - startLen, head: to - startLen },
 						scrollIntoView: true,
 					});
 					return;
 				}
-				dispatch({
-					changes: [
-						{ from, to: from, insert: blockStart },
-						{ from: to, to, insert: blockEnd },
-					],
-					selection: { anchor: from + startLen, head: to + startLen },
-					scrollIntoView: true,
-				});
+
+				const openRe = escapeRegExp(blockTokens.open);
+				const closeRe = escapeRegExp(blockTokens.close);
+				const wrappedLiteralRe = new RegExp(
+					`^([ \\t\\r\\n]*)${openRe}([ \\t]*\\r?\\n|[ \\t]*)([\\s\\S]*?)(?:\\r?\\n[ \\t]*|[ \\t]*)${closeRe}([ \\t]*)$`,
+				);
+				const wrappedEscapedRe = canEscapeClose
+					? new RegExp(
+							`^([ \\t\\r\\n]*)${openRe}([ \\t]*\\r?\\n|[ \\t]*)([\\s\\S]*?)(?:\\r?\\n[ \\t]*|[ \\t]*)${escapeRegExp(closePrefix)}\\s${escapeRegExp(closeLast)}([ \\t]*)$`,
+						)
+					: null;
+				const literalMatch = wrappedLiteralRe.exec(selected);
+				const escapedMatch =
+					!literalMatch && wrappedEscapedRe
+						? wrappedEscapedRe.exec(selected)
+						: null;
+				const wrappedMatch = literalMatch || escapedMatch;
+				const isEscapedUnwrap = Boolean(escapedMatch);
+				if (
+					wrappedMatch &&
+					!wrappedMatch[3].includes(blockTokens.close) &&
+					(!isEscapedUnwrap || !hasPrematureEscapedClose(wrappedMatch[3]))
+				) {
+					const [, rawLead, afterOpen, inner, trail] = wrappedMatch;
+					const keepLead = afterOpen.includes("\n")
+						? rawLead.replace(/[ \t]+$/, "")
+						: rawLead;
+					const replaceFrom = from + keepLead.length;
+					const replaceTo = to - trail.length;
+					const resultText = isEscapedUnwrap
+						? inner
+						: unescapeBlockClose(inner);
+					dispatch({
+						changes: [{ from: replaceFrom, to: replaceTo, insert: resultText }],
+						selection: {
+							anchor: replaceFrom,
+							head: replaceFrom + resultText.length,
+						},
+						scrollIntoView: true,
+					});
+					return;
+				}
+
+				const escaped = escapeBlockClose(selected);
+				if (escaped === selected) {
+					dispatch({
+						changes: [
+							{ from, to: from, insert: blockStart },
+							{ from: to, to, insert: blockEnd },
+						],
+						selection: { anchor: from + startLen, head: to + startLen },
+						scrollIntoView: true,
+					});
+				} else {
+					dispatch({
+						changes: [{ from, to, insert: blockStart + escaped + blockEnd }],
+						selection: {
+							anchor: from + startLen,
+							head: from + startLen + escaped.length,
+						},
+						scrollIntoView: true,
+					});
+				}
 				return;
 			}
 
@@ -951,8 +1155,10 @@ export default {
 		if (!lineToken && blockTokens) {
 			const blockStart = `${blockTokens.open} `;
 			const blockEnd = ` ${blockTokens.close}`;
+			const escapedBlockEnd = canEscapeClose ? ` ${escapedClose}` : "";
 			const startLen = blockStart.length;
 			const endLen = blockEnd.length;
+			const escapedEndLen = escapedBlockEnd.length;
 			const line = doc.lineAt(from);
 			const firstNonWs = line.text.search(/\S/);
 			if (firstNonWs === -1) {
@@ -979,35 +1185,90 @@ export default {
 			}
 			const textStartPos = line.from + firstNonWs;
 			const textEndPos = line.to;
-			const hasLineBlock =
+			const hasLiteralLineBlock =
 				textEndPos - textStartPos >= startLen + endLen &&
 				doc.sliceString(textStartPos, textStartPos + startLen) === blockStart &&
 				doc.sliceString(textEndPos - endLen, textEndPos) === blockEnd;
-			if (hasLineBlock) {
-				dispatch({
-					changes: [
-						{ from: textStartPos, to: textStartPos + startLen, insert: "" },
-						{ from: textEndPos - endLen, to: textEndPos, insert: "" },
-					],
-					selection: {
-						anchor: Math.min(
-							textEndPos - startLen - endLen,
-							Math.max(textStartPos, from - startLen),
-						),
-					},
-					scrollIntoView: true,
-				});
+			const hasEscapedLineBlock =
+				!hasLiteralLineBlock &&
+				canEscapeClose &&
+				textEndPos - textStartPos >= startLen + escapedEndLen &&
+				doc.sliceString(textStartPos, textStartPos + startLen) === blockStart &&
+				doc.sliceString(textEndPos - escapedEndLen, textEndPos) ===
+					escapedBlockEnd;
+			const activeEndLen = hasEscapedLineBlock ? escapedEndLen : endLen;
+			const lineInner =
+				hasLiteralLineBlock || hasEscapedLineBlock
+					? doc.sliceString(textStartPos + startLen, textEndPos - activeEndLen)
+					: "";
+			if (
+				(hasLiteralLineBlock || hasEscapedLineBlock) &&
+				!lineInner.includes(blockTokens.close) &&
+				(!hasEscapedLineBlock || !hasPrematureEscapedClose(lineInner))
+			) {
+				const resultText = hasEscapedLineBlock
+					? lineInner
+					: unescapeBlockClose(lineInner);
+				if (resultText === lineInner) {
+					dispatch({
+						changes: [
+							{ from: textStartPos, to: textStartPos + startLen, insert: "" },
+							{ from: textEndPos - activeEndLen, to: textEndPos, insert: "" },
+						],
+						selection: {
+							anchor: Math.min(
+								textEndPos - startLen - activeEndLen,
+								Math.max(textStartPos, from - startLen),
+							),
+						},
+						scrollIntoView: true,
+					});
+				} else {
+					dispatch({
+						changes: [
+							{ from: textStartPos, to: textEndPos, insert: resultText },
+						],
+						selection: {
+							anchor: Math.min(
+								textStartPos + resultText.length,
+								Math.max(textStartPos, from - startLen),
+							),
+						},
+						scrollIntoView: true,
+					});
+				}
 			} else {
-				dispatch({
-					changes: [
-						{ from: textStartPos, to: textStartPos, insert: blockStart },
-						{ from: textEndPos, to: textEndPos, insert: blockEnd },
-					],
-					selection: {
-						anchor: from >= textStartPos ? from + startLen : from,
-					},
-					scrollIntoView: true,
-				});
+				const lineText = doc.sliceString(textStartPos, textEndPos);
+				const escaped = escapeBlockClose(lineText);
+				if (escaped === lineText) {
+					dispatch({
+						changes: [
+							{ from: textStartPos, to: textStartPos, insert: blockStart },
+							{ from: textEndPos, to: textEndPos, insert: blockEnd },
+						],
+						selection: {
+							anchor: from >= textStartPos ? from + startLen : from,
+						},
+						scrollIntoView: true,
+					});
+				} else {
+					dispatch({
+						changes: [
+							{
+								from: textStartPos,
+								to: textEndPos,
+								insert: blockStart + escaped + blockEnd,
+							},
+						],
+						selection: {
+							anchor: Math.min(
+								textStartPos + startLen + escaped.length,
+								from >= textStartPos ? from + startLen : from,
+							),
+						},
+						scrollIntoView: true,
+					});
+				}
 			}
 			return;
 		}
@@ -1116,24 +1377,32 @@ export default {
 		if (!text.trim()) return;
 		const lower = text.toLowerCase();
 		const upper = text.toUpperCase();
-		let nextText = "";
-		if (text === lower) {
-			nextText = upper;
-		} else {
-			const sentence = lower.replace(
-				/(^|[.!?]\s+|[\r\n]+\s*)(\p{L})/gu,
+		const getTitle = () =>
+			lower.replace(
+				/(^|[^\p{L}])(\p{L})/gu,
 				(m, prefix, letter) => prefix + letter.toUpperCase(),
 			);
-			if (text === upper) {
-				nextText = sentence;
-			} else if (text === sentence) {
-				const capitalize = lower.replace(
-					/(^|[^\p{L}\p{N}_])(\p{L})/gu,
-					(m, prefix, letter) => prefix + letter.toUpperCase(),
-				);
-				nextText = sentence !== capitalize ? capitalize : lower;
+		const getSentence = () =>
+			lower.replace(
+				/(^|[.!?]\s+|[\r\n]+\s*)([¡¿"'([«—]*)(\p{L})/gu,
+				(m, prefix, opener, letter) => prefix + opener + letter.toUpperCase(),
+			);
+		let nextText = lower;
+		if (text === lower) {
+			nextText = upper;
+		} else if (text === upper) {
+			const title = getTitle();
+			if (title !== upper) {
+				nextText = title;
 			} else {
-				nextText = lower;
+				const sentence = getSentence();
+				nextText = sentence !== upper ? sentence : lower;
+			}
+		} else {
+			const title = getTitle();
+			if (text === title) {
+				const sentence = getSentence();
+				nextText = sentence !== title ? sentence : lower;
 			}
 		}
 		if (nextText === text) return;
