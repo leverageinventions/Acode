@@ -130,11 +130,11 @@ export default function selectionMenu(options = {}) {
 			},
 		),
 		item(
-			(e) => acode.exec("select-word", e),
+			(e) => acode.exec("smart-select", e),
 			<span className="icon font_download"></span>,
 			"all",
 			true,
-			{ id: "select-word", label: getLabel("select word", "Select word") },
+			{ id: "smart-select", label: getLabel("smart select", "Smart select") },
 		),
 		/* item(
 			() => exec("selectall"),
@@ -151,13 +151,13 @@ export default function selectionMenu(options = {}) {
 			{ id: "find", label: getLabel("search", "Search") },
 		),
 		item(
-			() => acode.exec("toggle-comment", options),
+			() => acode.exec("smart-comment", options),
 			<span className="icon code"></span>,
 			"all",
 			false,
 			{
-				id: "toggle-comment",
-				label: getLabel("toggle comment", "Toggle comment"),
+				id: "smart-comment",
+				label: getLabel("smart comment", "Smart comment"),
 			},
 		),
 		item(

@@ -93,10 +93,10 @@ const SELECTION_PRIMARY_ACTIONS = new Set([
 	"copy",
 	"cut",
 	"paste",
-	"select-word",
+	"smart-select",
 	"find",
 ]);
-const CARET_PRIMARY_ACTIONS = new Set(["paste", "select-word"]); // , "select-all"]);
+const CARET_PRIMARY_ACTIONS = new Set(["paste", "smart-select"]); // , "select-all"]);
 
 /** Keep the touch toolbar compact by moving secondary/plugin actions into More. */
 export function partitionSelectionMenuItems<T extends SelectionMenuItem>(

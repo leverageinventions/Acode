@@ -711,7 +711,7 @@ export default {
 		const { editor } = editorManager;
 		selectAll(editor);
 	},
-	"select-word"() {
+	"smart-select"() {
 		const { editor } = editorManager;
 		if (!editor) return;
 		const { state } = editor;
@@ -821,10 +821,11 @@ export default {
 			});
 		}
 	},
-	"toggle-comment"() {
+	"smart-comment"() {
 		const { editor } = editorManager;
 		if (!editor) return;
 		const { state } = editor;
+		if (state.readOnly) return;
 		const dispatch = (spec) => {
 			editor.dispatch(spec);
 			setTimeout(() => {
@@ -837,76 +838,254 @@ export default {
 		};
 		const { from, to } = state.selection.main;
 		const doc = state.doc;
-		const blockStart = "/* ";
-		const blockEnd = " */";
-		const lineStart = "// ";
+		const tokens = state.languageDataAt("commentTokens", from)?.[0];
+		const hasLanguageTokens = Boolean(
+			tokens?.line || (tokens?.block?.open && tokens?.block?.close),
+		);
+		const lineToken = hasLanguageTokens ? tokens.line || null : "//";
+		const blockTokens = hasLanguageTokens
+			? tokens.block?.open && tokens.block?.close
+				? tokens.block
+				: null
+			: { open: "/*", close: "*/" };
+
 		if (from !== to) {
-			const hasBlockBefore =
-				from >= 3 && doc.sliceString(from - 3, from) === blockStart;
-			const hasBlockAfter =
-				to + 3 <= doc.length && doc.sliceString(to, to + 3) === blockEnd;
-			if (hasBlockBefore && hasBlockAfter) {
+			if (blockTokens) {
+				const blockStart = `${blockTokens.open} `;
+				const blockEnd = ` ${blockTokens.close}`;
+				const startLen = blockStart.length;
+				const endLen = blockEnd.length;
+				const hasBlockBefore =
+					from >= startLen &&
+					doc.sliceString(from - startLen, from) === blockStart;
+				const hasBlockAfter =
+					to + endLen <= doc.length &&
+					doc.sliceString(to, to + endLen) === blockEnd;
+				if (hasBlockBefore && hasBlockAfter) {
+					dispatch({
+						changes: [
+							{ from: from - startLen, to: from, insert: "" },
+							{ from: to, to: to + endLen, insert: "" },
+						],
+						selection: { anchor: from - startLen, head: to - startLen },
+						scrollIntoView: true,
+					});
+					return;
+				}
 				dispatch({
 					changes: [
-						{ from: from - 3, to: from, insert: "" },
-						{ from: to, to: to + 3, insert: "" },
+						{ from, to: from, insert: blockStart },
+						{ from: to, to, insert: blockEnd },
 					],
-					selection: { anchor: from - 3, head: to - 3 },
+					selection: { anchor: from + startLen, head: to + startLen },
 					scrollIntoView: true,
 				});
 				return;
 			}
-			const selectedText = doc.sliceString(from, to);
-			dispatch({
-				changes: [
-					{ from: from, to: to, insert: blockStart + selectedText + blockEnd },
-				],
-				selection: { anchor: from + 3, head: to + 3 },
-				scrollIntoView: true,
-			});
-			return;
-		}
-		const isLetter = (c) => /[\p{L}\p{N}_]/u.test(c);
-		const inWord =
-			from > 0 &&
-			from < doc.length &&
-			isLetter(doc.sliceString(from - 1, from)) &&
-			isLetter(doc.sliceString(from, from + 1));
-		if (inWord) {
-			const line = doc.lineAt(from);
-			const firstNonWs = line.text.search(/\S/);
-			const textStartPos = firstNonWs === -1 ? line.from : line.from + firstNonWs;
-			const hasLineAtStart =
-				line.to >= textStartPos + 3 &&
-				doc.sliceString(textStartPos, textStartPos + 3) === lineStart;
-			if (hasLineAtStart) {
+
+			if (lineToken) {
+				const linePrefix = `${lineToken} `;
+				const prefixLen = linePrefix.length;
+				const fromLine = doc.lineAt(from);
+				const endLine = doc.lineAt(to);
+				const startLineNum =
+					from === fromLine.to && fromLine.number < endLine.number
+						? fromLine.number + 1
+						: fromLine.number;
+				const endLineNum =
+					to === endLine.from && endLine.number > startLineNum
+						? endLine.number - 1
+						: endLine.number;
+				const lines = [];
+				for (let num = startLineNum; num <= endLineNum; num++) {
+					const line = doc.line(num);
+					const firstNonWs = line.text.search(/\S/);
+					if (firstNonWs !== -1) {
+						lines.push({ line, textStartPos: line.from + firstNonWs });
+					}
+				}
+				if (!lines.length) {
+					const line = doc.line(startLineNum);
+					lines.push({ line, textStartPos: line.from });
+				}
+				const allCommented = lines.every(
+					({ line, textStartPos }) =>
+						line.to >= textStartPos + prefixLen &&
+						doc.sliceString(textStartPos, textStartPos + prefixLen) ===
+							linePrefix,
+				);
+				const changes = allCommented
+					? lines.map(({ textStartPos }) => ({
+							from: textStartPos,
+							to: textStartPos + prefixLen,
+							insert: "",
+						}))
+					: lines.map(({ textStartPos }) => ({
+							from: textStartPos,
+							to: textStartPos,
+							insert: linePrefix,
+						}));
+				let nextFrom = from;
+				let nextTo = to;
+				for (const change of changes) {
+					const delta = change.insert.length - (change.to - change.from);
+					if (delta > 0) {
+						if (change.from <= from) nextFrom += delta;
+						if (change.from < to || change.from <= from) nextTo += delta;
+					} else if (delta < 0) {
+						if (change.to <= from) nextFrom += delta;
+						else if (change.from < from) nextFrom -= from - change.from;
+						if (change.to <= to) nextTo += delta;
+						else if (change.from < to) nextTo -= to - change.from;
+					}
+				}
 				dispatch({
-					changes: [{ from: textStartPos, to: textStartPos + 3, insert: "" }],
-					selection: { anchor: Math.max(textStartPos, from - 3) },
-					scrollIntoView: true,
-				});
-			} else {
-				dispatch({
-					changes: [{ from: textStartPos, to: textStartPos, insert: lineStart }],
-					selection: { anchor: from + 3 },
+					changes,
+					selection: { anchor: nextFrom, head: nextTo },
 					scrollIntoView: true,
 				});
 			}
 			return;
 		}
-		const hasLineBefore =
-			from >= 3 && doc.sliceString(from - 3, from) === lineStart;
-		if (hasLineBefore) {
+
+		if (!lineToken && blockTokens) {
+			const blockStart = `${blockTokens.open} `;
+			const blockEnd = ` ${blockTokens.close}`;
+			const startLen = blockStart.length;
+			const endLen = blockEnd.length;
+			const line = doc.lineAt(from);
+			const firstNonWs = line.text.search(/\S/);
+			if (firstNonWs === -1) {
+				const hasBlockBefore =
+					from >= startLen &&
+					doc.sliceString(from - startLen, from) === blockStart;
+				const hasBlockAfter =
+					from + endLen <= doc.length &&
+					doc.sliceString(from, from + endLen) === blockEnd;
+				if (hasBlockBefore && hasBlockAfter) {
+					dispatch({
+						changes: [{ from: from - startLen, to: from + endLen, insert: "" }],
+						selection: { anchor: from - startLen },
+						scrollIntoView: true,
+					});
+					return;
+				}
+				dispatch({
+					changes: [{ from, to: from, insert: blockStart + blockEnd }],
+					selection: { anchor: from + startLen },
+					scrollIntoView: true,
+				});
+				return;
+			}
+			const textStartPos = line.from + firstNonWs;
+			const textEndPos = line.to;
+			const hasLineBlock =
+				textEndPos - textStartPos >= startLen + endLen &&
+				doc.sliceString(textStartPos, textStartPos + startLen) === blockStart &&
+				doc.sliceString(textEndPos - endLen, textEndPos) === blockEnd;
+			if (hasLineBlock) {
+				dispatch({
+					changes: [
+						{ from: textStartPos, to: textStartPos + startLen, insert: "" },
+						{ from: textEndPos - endLen, to: textEndPos, insert: "" },
+					],
+					selection: {
+						anchor: Math.min(
+							textEndPos - startLen - endLen,
+							Math.max(textStartPos, from - startLen),
+						),
+					},
+					scrollIntoView: true,
+				});
+			} else {
+				dispatch({
+					changes: [
+						{ from: textStartPos, to: textStartPos, insert: blockStart },
+						{ from: textEndPos, to: textEndPos, insert: blockEnd },
+					],
+					selection: {
+						anchor: from >= textStartPos ? from + startLen : from,
+					},
+					scrollIntoView: true,
+				});
+			}
+			return;
+		}
+
+		if (!lineToken) return;
+		const linePrefix = `${lineToken} `;
+		const prefixLen = linePrefix.length;
+		const inlinePrefix = ` ${lineToken}`;
+		const inlineLen = inlinePrefix.length;
+		const isWordChar = (c) => /[\p{L}\p{N}_]/u.test(c);
+		const prevChar = from > 0 ? doc.sliceString(from - 1, from) : "";
+		const nextChar = from < doc.length ? doc.sliceString(from, from + 1) : "";
+		const prevIsWord = prevChar !== "" && isWordChar(prevChar);
+		const nextIsWord = nextChar !== "" && isWordChar(nextChar);
+
+		if (prevIsWord && nextIsWord) {
+			const line = doc.lineAt(from);
+			const firstNonWs = line.text.search(/\S/);
+			const textStartPos =
+				firstNonWs === -1 ? line.from : line.from + firstNonWs;
+			const hasLineAtStart =
+				line.to >= textStartPos + prefixLen &&
+				doc.sliceString(textStartPos, textStartPos + prefixLen) === linePrefix;
+			if (hasLineAtStart) {
+				dispatch({
+					changes: [
+						{ from: textStartPos, to: textStartPos + prefixLen, insert: "" },
+					],
+					selection: { anchor: Math.max(textStartPos, from - prefixLen) },
+					scrollIntoView: true,
+				});
+			} else {
+				dispatch({
+					changes: [
+						{ from: textStartPos, to: textStartPos, insert: linePrefix },
+					],
+					selection: { anchor: from + prefixLen },
+					scrollIntoView: true,
+				});
+			}
+			return;
+		}
+
+		if (
+			from >= inlineLen &&
+			doc.sliceString(from - inlineLen, from) === inlinePrefix
+		) {
 			dispatch({
-				changes: [{ from: from - 3, to: from, insert: "" }],
-				selection: { anchor: from - 3 },
+				changes: [{ from: from - inlineLen, to: from, insert: "" }],
+				selection: { anchor: from - inlineLen },
 				scrollIntoView: true,
 			});
 			return;
 		}
+		if (
+			from >= prefixLen &&
+			doc.sliceString(from - prefixLen, from) === linePrefix
+		) {
+			dispatch({
+				changes: [{ from: from - prefixLen, to: from, insert: "" }],
+				selection: { anchor: from - prefixLen },
+				scrollIntoView: true,
+			});
+			return;
+		}
+
+		if (prevIsWord && !nextIsWord) {
+			dispatch({
+				changes: [{ from, to: from, insert: inlinePrefix }],
+				selection: { anchor: from + inlineLen },
+				scrollIntoView: true,
+			});
+			return;
+		}
+
 		dispatch({
-			changes: [{ from: from, to: from, insert: lineStart }],
-			selection: { anchor: from + 3 },
+			changes: [{ from, to: from, insert: linePrefix }],
+			selection: { anchor: from + prefixLen },
 			scrollIntoView: true,
 		});
 	},
@@ -914,6 +1093,7 @@ export default {
 		const { editor } = editorManager;
 		if (!editor) return;
 		const { state } = editor;
+		if (state.readOnly) return;
 		const dispatch = (spec) => {
 			editor.dispatch(spec);
 			setTimeout(() => {
@@ -936,24 +1116,27 @@ export default {
 		if (!text.trim()) return;
 		const lower = text.toLowerCase();
 		const upper = text.toUpperCase();
-		const sentence = text
-			.toLowerCase()
-			.replace(/(^|[.!?]\s+|[\r\n]+\s*)(\p{L})/gu, (m, prefix, letter) => {
-				return prefix + letter.toUpperCase();
-			});
-		const capitalize = text
-			.toLowerCase()
-			.replace(/\b\p{L}/gu, (char) => char.toUpperCase());
 		let nextText = "";
 		if (text === lower) {
 			nextText = upper;
-		} else if (text === upper) {
-			nextText = sentence === capitalize ? capitalize : sentence;
-		} else if (text === sentence && sentence !== capitalize) {
-			nextText = capitalize;
 		} else {
-			nextText = lower;
+			const sentence = lower.replace(
+				/(^|[.!?]\s+|[\r\n]+\s*)(\p{L})/gu,
+				(m, prefix, letter) => prefix + letter.toUpperCase(),
+			);
+			if (text === upper) {
+				nextText = sentence;
+			} else if (text === sentence) {
+				const capitalize = lower.replace(
+					/(^|[^\p{L}\p{N}_])(\p{L})/gu,
+					(m, prefix, letter) => prefix + letter.toUpperCase(),
+				);
+				nextText = sentence !== capitalize ? capitalize : lower;
+			} else {
+				nextText = lower;
+			}
 		}
+		if (nextText === text) return;
 		dispatch({
 			changes: [{ from: from, to: to, insert: nextText }],
 			selection: {
