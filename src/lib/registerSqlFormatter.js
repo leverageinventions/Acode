@@ -24,9 +24,12 @@ export function registerSqlFormatter() {
 		SQL_FORMATTER_ID,
 		SUPPORTED_EXTENSIONS,
 		async () => {
+			const targetFile = editorManager?.activeFile;
+			if (!targetFile) return false;
 			const { formatActiveFileWithSqlFormatter } = await import(
 				/* webpackChunkName: "sqlFormatter" */ "lib/sqlFormatter"
 			);
+			if (editorManager?.activeFile !== targetFile) return false;
 			return formatActiveFileWithSqlFormatter();
 		},
 		SQL_FORMATTER_NAME,

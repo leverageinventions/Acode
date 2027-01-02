@@ -27,7 +27,9 @@ const MODE_TO_DIALECT = {
 export async function formatActiveFileWithSqlFormatter() {
 	const file = editorManager?.activeFile;
 	const editor = editorManager?.editor;
-	if (!file || file.type !== "editor" || !editor) return false;
+	if (!file || file.type !== "editor" || !editor || editor.state.readOnly) {
+		return false;
+	}
 
 	const modeName = (file.currentMode || "sql").toLowerCase();
 	const dialect = MODE_TO_DIALECT[modeName] || sql;
@@ -49,17 +51,16 @@ export async function formatActiveFileWithSqlFormatter() {
 			dataTypeCase: "preserve",
 			functionCase: "preserve",
 			identifierCase: "preserve",
-		});
+		}).replace(/\r\n?/g, "\n");
 
 		if (formatted.length > 0 && !formatted.endsWith("\n")) {
 			formatted += "\n";
 		}
 
-		if (file.eol === "windows") {
-			formatted = formatted.replace(/\r?\n/g, "\r\n");
-		}
-
 		if (formatted === source) return true;
+		if (editorManager?.activeFile !== file || editor.state.doc !== doc) {
+			return false;
+		}
 
 		editor.dispatch({
 			changes: {
